@@ -512,6 +512,22 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// Claude Code prepends notes wrapped in <system-reminder>…</system-reminder> to
+// some tool results (e.g. Read: "Warning: the file exists but the contents are
+// empty." or "This memory is N days old…" followed by the file body).
+// Remove the leading wrapper tags and keep the inner text and anything after it.
+export function stripSystemReminderTag(result: string): string {
+  const m = result.match(/^\s*<system-reminder>\n?([\s\S]*?)\n?<\/system-reminder>\n?([\s\S]*)$/);
+  if (!m) return result;
+  const inner = m[1];
+  const rest = m[2].replace(/\s+$/, "");
+  return rest ? `${inner}\n${rest}` : inner;
+}
+
+function cleanToolResultText(result: string): string {
+  return stripToolUseErrorTag(stripSystemReminderTag(result));
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -683,7 +699,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, cleanToolResultText(texts.join("")));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -691,7 +707,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, cleanToolResultText(c));
         }
       }
     }
