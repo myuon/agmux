@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { webFetchNoteLines } from "./webFetchNote";
 import { peerMessageLines } from "./peerMessage";
 import { mockSessions } from "./sessionListScenarios";
 import type { Session } from "../../types/session";
@@ -186,6 +187,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Tool Use Error",
     description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示）",
     lines: toolUseErrorLines,
+  },
+  {
+    id: "web-fetch-note",
+    type: "stream",
+    label: "WebFetch Truncation Note",
+    description: "末尾に [WebFetch note: …] が付いた途中までの WebFetch 結果（呼び直しの指示を除いて表示）",
+    lines: webFetchNoteLines,
   },
   {
     id: "send-error",

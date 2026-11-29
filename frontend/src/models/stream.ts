@@ -512,6 +512,25 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// Claude Code appends a model-facing note to truncated WebFetch results:
+// "[WebFetch note: this page's text is N characters long and the answer above covers only
+// characters A to B; the final R were not read — to read on, call WebFetch again with the same url and offset: B.]"
+// Keep the "only partially read" information but drop the instruction to call WebFetch again.
+const WEB_FETCH_NOTE_RE =
+  /\n*\[WebFetch note: this page's text is (\d+) characters long and the answer above covers only characters (\d+) to (\d+); the final (\d+) were not read — to read on, call WebFetch again with the same url and offset: \d+\.\]\s*$/;
+export function rewriteWebFetchNote(result: string): string {
+  const m = result.match(WEB_FETCH_NOTE_RE);
+  if (!m) return result;
+  const [, total, from, to, rest] = m;
+  const body = result.slice(0, m.index).trimEnd();
+  const note = `（ページ全体 ${total} 文字のうち ${from}〜${to} 文字目までを読んだ結果。残り ${rest} 文字は未読）`;
+  return body ? `${body}\n\n${note}` : note;
+}
+
+function cleanToolResultText(result: string): string {
+  return rewriteWebFetchNote(stripToolUseErrorTag(result));
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -683,7 +702,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, cleanToolResultText(texts.join("")));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -691,7 +710,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, cleanToolResultText(c));
         }
       }
     }
