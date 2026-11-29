@@ -91,6 +91,19 @@ export interface ActiveTask {
   usage?: { inputTokens?: number; outputTokens?: number };
 }
 
+/**
+ * Whether a system task_* event belongs to a subagent rather than the main
+ * agent. CLI flags task_started with owned_by_subagent for tasks a subagent
+ * started (e.g. its Bash), and with spawn_depth >= 2 / parent_task_id for a
+ * subagent launched by another subagent. The server copies the flag onto the
+ * later task_* lines of such tasks.
+ */
+export function isSubagentOwnedTaskEvent(raw: Record<string, unknown>): boolean {
+  if (raw.owned_by_subagent === true) return true;
+  if (typeof raw.spawn_depth === "number" && raw.spawn_depth >= 2) return true;
+  return typeof raw.parent_task_id === "string" && raw.parent_task_id !== "";
+}
+
 export function extractActiveTasks(entries: StreamEntry[]): ActiveTask[] {
   // Pass 1: collect tool_use inputs by id from assistant messages
   // Also collect task_ids stopped via TaskStop
@@ -103,7 +116,7 @@ export function extractActiveTasks(entries: StreamEntry[]): ActiveTask[] {
   for (const entry of entries) {
     if (entry.type === "system") {
       const raw = entry as unknown as Record<string, unknown>;
-      if (raw.owned_by_subagent === true && typeof raw.task_id === "string") {
+      if (isSubagentOwnedTaskEvent(raw) && typeof raw.task_id === "string") {
         subagentOwnedTaskIds.add(raw.task_id);
       }
       continue;
@@ -745,7 +758,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
       if (rootParentToolUseId === null) {
         const rawSys = entry as unknown as Record<string, unknown>;
         if (
-          rawSys.owned_by_subagent === true &&
+          isSubagentOwnedTaskEvent(rawSys) &&
           typeof rawSys.subtype === "string" &&
           rawSys.subtype.startsWith("task_")
         ) {
