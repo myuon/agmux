@@ -512,6 +512,21 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// Claude Code appends a model-facing hint to Bash results when the command
+// changed files the model had read before, e.g.
+// "[This command modified 1 file you've previously read: a.ts. Call Read before editing.]".
+// It is an instruction for the model, not command output, so drop it from display.
+export function stripStaleReadHint(result: string): string {
+  return result.replace(
+    /\n?\[This command modified \d+ files? you've previously read: [\s\S]*?\. Call Read before editing\.\]\s*$/,
+    "",
+  );
+}
+
+function cleanToolResult(result: string): string {
+  return stripStaleReadHint(stripToolUseErrorTag(result));
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -683,7 +698,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, cleanToolResult(texts.join("")));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -691,7 +706,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, cleanToolResult(c));
         }
       }
     }
