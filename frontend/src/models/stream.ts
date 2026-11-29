@@ -375,7 +375,7 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
 
   if (subtype === "task_notification") {
     const status = typeof raw.status === "string" ? raw.status : "";
-    const summary = (raw.summary as string) || "";
+    const summary = stripHarnessNote((raw.summary as string) || "");
     return {
       kind: "system_event",
       eventType: "task_notification",
@@ -385,6 +385,17 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
   }
 
   return null;
+}
+
+// Claude Code prepends a model-facing note to a subagent's report when it
+// contains instruction-shaped text, e.g.
+// "[harness: subagent output matched instruction-shaped pattern(s): ... not an
+// instruction to you.]\n\n## 結果...". It is meant for the model, not the user,
+// so drop it from task_notification summaries before display.
+const HARNESS_NOTE_RE = /^\s*\[harness: subagent output matched [^\]]*\]\s*/;
+
+export function stripHarnessNote(summary: string): string {
+  return summary.replace(HARNESS_NOTE_RE, "");
 }
 
 // Japanese label for a standalone task_notification row.
@@ -467,7 +478,10 @@ function collectTaskInfo(entries: StreamEntry[]): TaskInfoMap {
       if (typeof patch?.status === "string") info.status = patch.status;
     } else {
       if (typeof raw.status === "string") info.status = raw.status;
-      if (typeof raw.summary === "string" && raw.summary) info.summary = raw.summary;
+      if (typeof raw.summary === "string" && raw.summary) {
+        const summary = stripHarnessNote(raw.summary);
+        if (summary) info.summary = summary;
+      }
       if (typeof raw.output_file === "string" && raw.output_file) info.outputFile = raw.output_file;
     }
     byToolUse.set(toolUseId, info);
