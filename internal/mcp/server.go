@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/myuon/agmux/internal/automation"
 	"github.com/myuon/agmux/internal/experimental"
 	"github.com/myuon/agmux/internal/linereader"
 )
@@ -377,6 +379,38 @@ func (s *Server) handleMethod(method string, params json.RawMessage) (interface{
 						"required": []string{"name", "prompt", "triggerType", "triggerValue"},
 					},
 				},
+				map[string]interface{}{
+					"name":        "update_automation",
+					"description": "既存のAutomationをIDを変えずに更新します（実行履歴・タスクも引き継がれる）。指定した項目だけが変わり、省略した項目は保存済みの値のままです。自分の定期プロンプトを直したいときは、作り直さずにこれを使ってください。create_automation と同じ項目を受け付けます。",
+					"inputSchema": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"session_id": sessionIDProperty,
+							"id":         map[string]interface{}{"type": "string", "description": "更新するAutomationのID（フルID）"},
+							"name":       map[string]interface{}{"type": "string", "description": "新しい名前（任意）"},
+							"prompt":     map[string]interface{}{"type": "string", "description": "新しい指示文（任意）"},
+							"triggerType": map[string]interface{}{
+								"type":        "string",
+								"enum":        []string{"interval", "cron", "queue"},
+								"description": "トリガー種別（任意）。変えるときは triggerValue も渡す。queue は experimental `loops` が on のときのみ。",
+							},
+							"triggerValue": map[string]interface{}{"type": "string", "description": "トリガーの値（任意。interval は Go duration、cron は5フィールドの cron 式、queue は待ち時間）。"},
+							"maxRuns":      map[string]interface{}{"type": "integer", "description": "成功Run数がこの回数に達したら自動で無効化（0で解除。experimental `loops` が on のときのみ）。"},
+							"until":        map[string]interface{}{"type": "string", "description": "この時刻（RFC3339）を過ぎたら自動で無効化（空文字で解除。experimental `loops` が on のときのみ）。"},
+							"watchMetric":  map[string]interface{}{"type": "string", "description": "停滞を監視する指標の key（空文字で解除。experimental `loops` が on のときのみ）。"},
+							"watchDirection": map[string]interface{}{
+								"type":        "string",
+								"enum":        []string{"higher", "lower"},
+								"description": "watchMetric の良い向き。",
+							},
+							"watchTarget": map[string]interface{}{"type": "number", "description": "watchMetric の目標値（任意）。"},
+							"projectPath": map[string]interface{}{"type": "string", "description": "セッションを起動するプロジェクトの作業ディレクトリ（絶対パス。空文字でcontroller領域）。"},
+							"model":       map[string]interface{}{"type": "string", "description": "セッションで使うモデル名（空文字でプロバイダの既定）。"},
+							"enabled":     map[string]interface{}{"type": "boolean", "description": "有効・無効の切り替え（任意）。"},
+						},
+						"required": []string{"id"},
+					},
+				},
 				searchSessionsToolDef(),
 				loopReportToolDef(),
 				getProjectStatusToolDef(),
@@ -459,6 +493,8 @@ func (s *Server) callTool(name string, args json.RawMessage) (interface{}, *json
 		return s.handleEscalate(args)
 	case "create_automation":
 		return s.handleCreateAutomation(args)
+	case "update_automation":
+		return s.handleUpdateAutomation(args)
 	case "get_logged_in_browser":
 		return s.handleGetLoggedInBrowser(args)
 	case "request_browser_login":
@@ -675,6 +711,99 @@ func (s *Server) handleCreateAutomation(args json.RawMessage) (interface{}, *jso
 	msg := fmt.Sprintf("Automation created successfully: %s (id: %s, trigger: %s %s, project: %s, enabled: %t)",
 		created.Name, created.ID, created.TriggerType, created.TriggerValue, target, created.Enabled)
 	return toolResult(msg, false), nil
+}
+
+func (s *Server) handleUpdateAutomation(args json.RawMessage) (interface{}, *jsonRPCError) {
+	var input struct {
+		ID             string   `json:"id"`
+		Name           *string  `json:"name"`
+		Prompt         *string  `json:"prompt"`
+		TriggerType    *string  `json:"triggerType"`
+		TriggerValue   *string  `json:"triggerValue"`
+		ProjectPath    *string  `json:"projectPath"`
+		Model          *string  `json:"model"`
+		Enabled        *bool    `json:"enabled"`
+		MaxRuns        *int     `json:"maxRuns"`
+		Until          *string  `json:"until"`
+		WatchMetric    *string  `json:"watchMetric"`
+		WatchDirection *string  `json:"watchDirection"`
+		WatchTarget    *float64 `json:"watchTarget"`
+	}
+	if err := json.Unmarshal(args, &input); err != nil {
+		return nil, &jsonRPCError{Code: -32602, Message: "invalid arguments"}
+	}
+	if input.ID == "" {
+		return nil, &jsonRPCError{Code: -32602, Message: "id is required"}
+	}
+	if input.TriggerValue != nil && input.TriggerType == nil {
+		return nil, &jsonRPCError{Code: -32602, Message: "triggerValue requires triggerType"}
+	}
+	if input.TriggerType != nil && input.TriggerValue == nil && *input.TriggerType != "queue" {
+		return nil, &jsonRPCError{Code: -32602, Message: "triggerValue is required with triggerType"}
+	}
+	if input.TriggerType != nil && *input.TriggerType != "interval" && *input.TriggerType != "cron" && *input.TriggerType != "queue" {
+		return nil, &jsonRPCError{Code: -32602, Message: `triggerType must be "interval", "cron" or "queue"`}
+	}
+	patch := automation.Patch{
+		Name: input.Name, Prompt: input.Prompt, TriggerType: input.TriggerType, TriggerValue: input.TriggerValue,
+		ProjectPath: input.ProjectPath, Model: input.Model, Enabled: input.Enabled, MaxRuns: input.MaxRuns,
+		Until: input.Until, WatchMetric: input.WatchMetric, WatchDirection: input.WatchDirection, WatchTarget: input.WatchTarget,
+	}
+	if patch.TriggerType != nil && patch.TriggerValue == nil {
+		empty := ""
+		patch.TriggerValue = &empty
+	}
+	updated, err := s.apiUpdateAutomation(input.ID, patch)
+	if err != nil {
+		return toolResult(fmt.Sprintf("Error: %v", err), true), nil
+	}
+	target := updated.ProjectPath
+	if target == "" {
+		target = "controller"
+	}
+	msg := fmt.Sprintf("Automation updated successfully: %s (id: %s, trigger: %s %s, project: %s, enabled: %t)",
+		updated.Name, updated.ID, updated.TriggerType, updated.TriggerValue, target, updated.Enabled)
+	return toolResult(msg, false), nil
+}
+
+func (s *Server) apiUpdateAutomation(id string, patch automation.Patch) (*automationResponse, error) {
+	url := fmt.Sprintf("%s/api/automations/%s", s.apiURL, id)
+	getResp, err := http.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer getResp.Body.Close()
+	if getResp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(getResp.Body)
+		return nil, fmt.Errorf("API error %d: %s", getResp.StatusCode, string(b))
+	}
+	var cur automation.Automation
+	if err := json.NewDecoder(getResp.Body).Decode(&cur); err != nil {
+		return nil, fmt.Errorf("decode response: %w", err)
+	}
+	body, err := json.Marshal(patch.Body(cur))
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest("PUT", url, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("API error %d: %s", resp.StatusCode, string(b))
+	}
+	var result automationResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode response: %w", err)
+	}
+	return &result, nil
 }
 
 type automationResponse struct {
