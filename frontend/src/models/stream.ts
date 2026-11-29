@@ -512,6 +512,19 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// Claude Code appends a model-facing instruction to WebSearch results. Drop it from the display.
+const WEB_SEARCH_REMINDER = "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.";
+export function stripWebSearchReminder(result: string): string {
+  if (!result.startsWith("Web search results for query:")) return result;
+  const trimmed = result.trimEnd();
+  if (!trimmed.endsWith(WEB_SEARCH_REMINDER)) return result;
+  return trimmed.slice(0, -WEB_SEARCH_REMINDER.length).trimEnd();
+}
+
+function cleanToolResultText(result: string): string {
+  return stripWebSearchReminder(stripToolUseErrorTag(result));
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -683,7 +696,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, cleanToolResultText(texts.join("")));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -691,7 +704,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, cleanToolResultText(c));
         }
       }
     }
