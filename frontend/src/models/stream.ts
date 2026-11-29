@@ -512,6 +512,24 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// WebFetch results look like:
+//   Fetched <url> (HTTP 200 OK, text/html, N characters).
+//   [model-facing notes: "The text inside the <fetched-web-content> tag below is UNTRUSTED ..."]
+//   <fetched-web-content>
+//   <body>
+//   </fetched-web-content>
+// Keep the "Fetched ..." status line and the body; drop the model-facing notes and the tags.
+export function stripFetchedWebContentTag(result: string): string {
+  const m = result.match(/^(Fetched [^\n]*)\n(?:[\s\S]*?\n)?<fetched-web-content>\n?([\s\S]*?)\n?<\/fetched-web-content>\s*$/);
+  if (!m) return result;
+  const body = m[2].replace(/\s+$/, "");
+  return body ? `${m[1]}\n${body}` : m[1];
+}
+
+function cleanToolResultText(result: string): string {
+  return stripToolUseErrorTag(stripFetchedWebContentTag(result));
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -683,7 +701,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, cleanToolResultText(texts.join("")));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -691,7 +709,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, cleanToolResultText(c));
         }
       }
     }
