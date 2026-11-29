@@ -19,7 +19,7 @@ import { PullRequestBadge } from "../components/ui/PullRequestBadge";
 import { GroupSectionHeader } from "../components/ui/GroupSectionHeader";
 import type { Session } from "../types/session";
 import type { StreamDisplayItem, ActiveTask } from "../models/stream";
-import { taskNotificationLabel } from "../models/stream";
+import { parseSyntheticUserText, taskNotificationLabel } from "../models/stream";
 import type { DiffFile } from "../api/client";
 import { GoalPanel } from "../components/ui/GoalPanel";
 import { ActiveTasksPanel } from "../components/session/StreamOutputView";
@@ -1141,6 +1141,14 @@ function SystemEventRowPreview() {
         <SystemEventRow label="タスク完了" detail="Extract IconLink from App header" />
         <SystemEventRow label="セッション開始" />
         <SystemEventRow label="エラー発生" detail="Connection timeout" />
+        <SystemEventRow
+          {...(() => {
+            const item = parseSyntheticUserText(
+              "Your response above was stopped by a safety classifier — this is not a tool or API error. The rest of it was withheld, and tool calls in it that had not finished did not run. Do not produce that content again, even reworded.",
+            );
+            return item.kind === "system_event" ? { label: item.label, detail: item.detail } : { label: "" };
+          })()}
+        />
         <SystemEventRow label={taskNotificationLabel("dismissed")} />
         <SystemEventRow label={taskNotificationLabel("stopped")} detail={'Background agent "オンチェーン裁定の過去検証" didn\'t finish before the previous session ended'} />
         <SystemEventRow

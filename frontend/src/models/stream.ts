@@ -237,6 +237,9 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
   if (stopHook) {
     return { kind: "system_event", eventType: "stop_hook_feedback", label: "Stop フックのフィードバック", detail: stopHook[1].trim() || undefined };
   }
+  if (trimmed.startsWith("Your response above was stopped by a safety classifier")) {
+    return { kind: "system_event", eventType: "safety_classifier_stop", label: "安全性分類器が応答を打ち切りました（残りは破棄、未完了のツール呼び出しは未実行）", detail: trimmed };
+  }
   if (/^\[Image: original \d+x\d+/.test(trimmed)) {
     return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
   }
