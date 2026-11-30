@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { HighlightedCode, HighlightedDiff } from "../ui/HighlightedCode";
+import { summarizeMonitorResult } from "../../models/monitor";
 import { langFromPath, parseNumberedLines, type CodeLang } from "../../models/codeView";
 
 const labelClass = "text-gray-400 text-[10px] uppercase tracking-wide";
@@ -140,5 +141,7 @@ export function ToolResultView({ toolName, input, result, isError }: {
       </div>
     );
   }
+  const monitorSummary = toolName === "Monitor" && !isError ? summarizeMonitorResult(result) : null;
+  if (monitorSummary) return <pre className={plainOutputClass}>{monitorSummary}</pre>;
   return <pre className={plainOutputClass}>{result.slice(0, 2000)}</pre>;
 }
