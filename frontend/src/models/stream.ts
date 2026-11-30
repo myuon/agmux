@@ -512,6 +512,15 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// Claude Code appends a model-facing instruction to the Edit result when the file
+// changed on disk since it was read. Keep the fact, drop the instruction (end of text only).
+export function stripModifiedOnDiskInstruction(result: string): string {
+  return result.replace(
+    / — the edit applied cleanly, but the file contains other changes not in your context\. Read it before edits that depend on surrounding content\.\)\s*$/,
+    ")",
+  );
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -683,7 +692,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, stripModifiedOnDiskInstruction(stripToolUseErrorTag(texts.join(""))));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -691,7 +700,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, stripModifiedOnDiskInstruction(stripToolUseErrorTag(c)));
         }
       }
     }
