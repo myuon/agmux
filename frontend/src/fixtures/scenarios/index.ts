@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
 import { peerMessageLines } from "./peerMessage";
 import { mockSessions } from "./sessionListScenarios";
 import type { Session } from "../../types/session";
@@ -186,6 +187,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Tool Use Error",
     description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示）",
     lines: toolUseErrorLines,
+  },
+  {
+    id: "tool-result-text-blocks",
+    type: "stream",
+    label: "Tool Result Text Blocks",
+    description: "複数の text ブロックからなる tool_result（ブロックの境目で改行する）",
+    lines: toolResultTextBlocksLines,
   },
   {
     id: "send-error",

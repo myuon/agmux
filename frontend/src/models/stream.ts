@@ -680,7 +680,11 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               const mediaType = b.source?.media_type ?? "unknown";
               texts.push((texts.length > 0 ? "\n" : "") + `[document: ${mediaType}]`);
             } else if (b.text) {
-              texts.push(b.text);
+              // Separate consecutive text blocks so e.g. an Agent report and its
+              // trailing "agentId: ..." block don't run together on one line.
+              const prev = texts[texts.length - 1];
+              const needsBreak = prev !== undefined && !prev.endsWith("\n") && !b.text.startsWith("\n");
+              texts.push((needsBreak ? "\n" : "") + b.text);
             }
           }
           resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
