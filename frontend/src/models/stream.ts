@@ -512,6 +512,27 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// WebFetch returns model-facing instructions instead of page content when the
+// body was not fetched (non-2xx status) or the URL redirected to another host.
+// Keep the status / URLs, drop the "use another tool / call WebFetch again"
+// instructions. Only exact matches of the known wording are rewritten.
+const WEBFETCH_NO_BODY_RE =
+  /^The server returned HTTP ([^\n]+?)\.\n\nThe response body was not retrieved\. If this URL requires authentication, use an authenticated tool \(e\.g\. `gh` for GitHub, or an MCP-provided fetch tool\) instead of WebFetch\.\s*$/;
+const WEBFETCH_REDIRECT_RE =
+  /^REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically\.\n\n[ \t]*Original URL: ([^\n]+)\n[ \t]*Redirect URL \([^\n]*\): ([^\n]+)\n[ \t]*Status: ([^\n]+)\n\n[ \t]*To complete your request, I need to fetch content from the redirected URL\. Please use WebFetch again with these parameters:\n[\s\S]*$/;
+
+export function rewriteWebFetchNotice(result: string): string {
+  const noBody = result.match(WEBFETCH_NO_BODY_RE);
+  if (noBody) {
+    return `HTTP ${noBody[1]}（本文は取得していません）`;
+  }
+  const redirect = result.match(WEBFETCH_REDIRECT_RE);
+  if (redirect) {
+    return `リダイレクトのため取得していません（${redirect[3].trim()}）\n元の URL: ${redirect[1].trim()}\nリダイレクト先: ${redirect[2].trim()}`;
+  }
+  return result;
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -683,7 +704,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, rewriteWebFetchNotice(stripToolUseErrorTag(texts.join(""))));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -691,7 +712,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, rewriteWebFetchNotice(stripToolUseErrorTag(c)));
         }
       }
     }
