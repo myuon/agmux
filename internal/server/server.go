@@ -689,6 +689,10 @@ func (s *Server) sendToSession(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if err := s.sessions.SendKeysWithImages(id, req.Text, images); err != nil {
+		if errors.Is(err, session.ErrSessionNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
