@@ -227,11 +227,23 @@ export const HIDDEN_SYSTEM_SUBTYPES = new Set([
   "dev_intent",
 ]);
 
+// Removes the parts of a compaction summary that are meant for the model, not
+// the reader: the <tools-used-before-summary> list (optionally wrapped in
+// <system-reminder>) and the trailing "Continue the conversation ..." /
+// "The messages after this summary ..." instructions.
+export function cleanCompactSummary(text: string): string {
+  return text
+    .replace(/(?:<system-reminder>\s*)?<tools-used-before-summary>[\s\S]*?<\/tools-used-before-summary>(?:\s*<\/system-reminder>)?\n?/g, "")
+    .replace(/^Continue the conversation from where it left off without asking the user any further questions\.[^\n]*\n?/m, "")
+    .replace(/^The messages after this summary are the most recent messages from before compaction[^\n]*\n?/m, "")
+    .trim();
+}
+
 // Labels a user text block the CLI marked isSynthetic.
 export function parseSyntheticUserText(text: string): StreamDisplayItem {
   const trimmed = text.trim();
   if (trimmed.startsWith("This session is being continued from a previous conversation")) {
-    return { kind: "system_event", eventType: "compact_summary", label: "コンパクション後の要約", detail: trimmed };
+    return { kind: "system_event", eventType: "compact_summary", label: "コンパクション後の要約", detail: cleanCompactSummary(trimmed) };
   }
   const stopHook = trimmed.match(/^Stop hook feedback:\s*([\s\S]*)$/);
   if (stopHook) {
