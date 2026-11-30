@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { HighlightedCode, HighlightedDiff } from "../ui/HighlightedCode";
 import { langFromPath, parseNumberedLines, type CodeLang } from "../../models/codeView";
+import { summarizeScheduleWakeupResult } from "../../models/scheduleWakeup";
 
 const labelClass = "text-gray-400 text-[10px] uppercase tracking-wide";
 
@@ -140,5 +141,7 @@ export function ToolResultView({ toolName, input, result, isError }: {
       </div>
     );
   }
+  const wakeupSummary = toolName === "ScheduleWakeup" && !isError ? summarizeScheduleWakeupResult(result) : null;
+  if (wakeupSummary) return <pre className={plainOutputClass}>{wakeupSummary}</pre>;
   return <pre className={plainOutputClass}>{result.slice(0, 2000)}</pre>;
 }
