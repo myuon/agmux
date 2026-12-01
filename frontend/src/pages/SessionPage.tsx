@@ -1864,7 +1864,9 @@ export function PermissionPromptBanner({ permission, sessionId, onResponded }: {
           <span className="text-xs text-gray-500 font-mono">{permission.toolName}{titleSuffix ? `: ${titleSuffix}` : ""}</span>
         </div>
         {bashCommand && (
-          <pre className="text-xs bg-gray-900 text-gray-100 border border-gray-700 rounded px-2 py-1.5 overflow-x-auto whitespace-pre-wrap">
+          // Long commands are capped so the approve/deny buttons stay on screen
+          // (this panel is sticky; a taller-than-viewport panel hid them).
+          <pre className="text-xs bg-gray-900 text-gray-100 border border-gray-700 rounded px-2 py-1.5 overflow-x-auto whitespace-pre-wrap max-h-[40vh] overflow-y-auto">
             {bashCommand}
           </pre>
         )}
