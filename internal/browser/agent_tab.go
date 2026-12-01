@@ -184,7 +184,20 @@ func (m *Manager) AttachAgentTab(ctx context.Context, key, targetID string) (*Us
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.agents.owns(key, targetID) || m.isUserTargetLocked(targetID) || !m.pageExistsLocked(ctx, targetID) {
+	if !m.agents.owns(key, targetID) || m.isUserTargetLocked(targetID) {
+		return nil, ErrNoAgentTab
+	}
+	ts, err := m.listTargets(ctx)
+	if err != nil {
+		return nil, ErrNoAgentTab
+	}
+	var info *targetInfo
+	for i := range ts {
+		if ts[i].ID == targetID && ts[i].Type == "page" {
+			info = &ts[i]
+		}
+	}
+	if info == nil {
 		return nil, ErrNoAgentTab
 	}
 	t, err := newUserTab(ctx, m.cfg.Port, targetID, m.logger)
@@ -192,6 +205,11 @@ func (m *Manager) AttachAgentTab(ctx context.Context, key, targetID string) (*Us
 		return nil, err
 	}
 	t.handoff = true
+	// The page is already loaded, so no Page.frameNavigated will tell the
+	// client where it is: seed the URL bar from the target list.
+	if info.URL != "" {
+		t.lastURL, _ = json.Marshal(urlMessage{Type: "url", URL: info.URL})
+	}
 	return t, nil
 }
 

@@ -219,7 +219,10 @@ export function RemoteBrowserPage() {
   useEffect(() => {
     if (!running) return;
     // Handoff: only attach while the request is pending (never reconnect once ended).
-    if (handoffId && handoffState !== "pending") return;
+    if (handoffId && handoffState !== "pending") {
+      setConn("disconnected");
+      return;
+    }
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let backoff = 1000;

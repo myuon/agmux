@@ -99,6 +99,16 @@ func TestAttachAgentTabNeverNavigatesOrReloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The URL bar is seeded from the target list (the page is not reloaded,
+	// so no navigation event would carry it).
+	select {
+	case msg := <-sub.C:
+		if string(msg) != `{"type":"url","url":"about:blank"}` {
+			t.Fatalf("first message = %s", msg)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no url message")
+	}
 	for _, mode := range []string{ViewportMobile, ViewportDesktop, ViewportMobile} {
 		if err := tab.HandleInput(ctx, InputMessage{Type: "viewport", Mode: mode, Height: 700}); err != nil {
 			t.Fatalf("viewport %s: %v", mode, err)
