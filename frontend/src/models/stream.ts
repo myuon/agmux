@@ -1,5 +1,7 @@
 // --- Stream mode types and helpers ---
 
+import { stripBlockedSleepHint } from "./blockedSleepHint";
+
 export interface StreamEntry {
   type: string;
   parent_tool_use_id?: string | null;
@@ -683,7 +685,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, stripBlockedSleepHint(stripToolUseErrorTag(texts.join(""))));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -691,7 +693,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, stripBlockedSleepHint(stripToolUseErrorTag(c)));
         }
       }
     }
