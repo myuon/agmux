@@ -517,14 +517,15 @@ export function stripToolUseErrorTag(result: string): string {
 // Keep the status / URLs, drop the "use another tool / call WebFetch again"
 // instructions. Only exact matches of the known wording are rewritten.
 const WEBFETCH_NO_BODY_RE =
-  /^The server returned HTTP ([^\n]+?)\.\n\nThe response body was not retrieved\. If this URL requires authentication, use an authenticated tool \(e\.g\. `gh` for GitHub, or an MCP-provided fetch tool\) instead of WebFetch\.\s*$/;
+  /^The server returned HTTP ([^\n]+?)\.\n(?:Retry-After: ([^\n]+)\n)?\nThe response body was not retrieved\. If this URL requires authentication, use an authenticated tool \(e\.g\. `gh` for GitHub, or an MCP-provided fetch tool\) instead of WebFetch\.\s*$/;
 const WEBFETCH_REDIRECT_RE =
   /^REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically\.\n\n[ \t]*Original URL: ([^\n]+)\n[ \t]*Redirect URL \([^\n]*\): ([^\n]+)\n[ \t]*Status: ([^\n]+)\n\n[ \t]*To complete your request, I need to fetch content from the redirected URL\. Please use WebFetch again with these parameters:\n[\s\S]*$/;
 
 export function rewriteWebFetchNotice(result: string): string {
   const noBody = result.match(WEBFETCH_NO_BODY_RE);
   if (noBody) {
-    return `HTTP ${noBody[1]}（本文は取得していません）`;
+    const retryAfter = noBody[2] ? `、Retry-After: ${noBody[2].trim()}` : "";
+    return `HTTP ${noBody[1]}（本文は取得していません${retryAfter}）`;
   }
   const redirect = result.match(WEBFETCH_REDIRECT_RE);
   if (redirect) {

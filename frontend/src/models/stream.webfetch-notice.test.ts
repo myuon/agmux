@@ -13,6 +13,13 @@ describe("rewriteWebFetchNotice", () => {
     expect(rewriteWebFetchNotice(NO_BODY.replace("404 Not Found", "403 Forbidden"))).toBe("HTTP 403 Forbidden（本文は取得していません）");
   });
 
+  it("keeps the Retry-After line of a body-less response", () => {
+    const withRetry = NO_BODY.replace("404 Not Found.\n", "503 Service Unavailable.\nRetry-After: 5\n");
+    expect(rewriteWebFetchNotice(withRetry)).toBe("HTTP 503 Service Unavailable（本文は取得していません、Retry-After: 5）");
+    const tooMany = NO_BODY.replace("404 Not Found.\n", "429 Too Many Requests.\nRetry-After: 2\n");
+    expect(rewriteWebFetchNotice(tooMany)).toBe("HTTP 429 Too Many Requests（本文は取得していません、Retry-After: 2）");
+  });
+
   it("keeps status and both URLs of a redirect", () => {
     expect(rewriteWebFetchNotice(REDIRECT)).toBe(
       "リダイレクトのため取得していません（301 Moved Permanently）\n元の URL: https://a.example/x\nリダイレクト先: https://b.example/y",
