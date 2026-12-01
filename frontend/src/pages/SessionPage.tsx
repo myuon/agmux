@@ -56,7 +56,6 @@ function dtoToActiveTask(dto: BackgroundTaskDTO): ActiveTask {
 
 type DeferredData = {
   streamOutput: { lines: unknown[]; total: number; start?: number };
-  diff: { files: DiffFile[] };
   providerVersion: string | null;
   promptTemplates: PromptTemplate[];
 };
@@ -280,7 +279,6 @@ export function SessionPage() {
   const loaderData = useLoaderData<{
     session: Session;
     streamOutput: Promise<DeferredData["streamOutput"]>;
-    diff: Promise<DeferredData["diff"]>;
     providerVersion: Promise<string | null>;
     promptTemplates: Promise<PromptTemplate[]>;
   }>();
@@ -289,10 +287,10 @@ export function SessionPage() {
 
   const deferredPromise = useMemo(
     () =>
-      Promise.all([loaderData.streamOutput, loaderData.diff, loaderData.providerVersion, loaderData.promptTemplates]).then(
-        ([streamOutput, diff, providerVersion, promptTemplates]) => ({ streamOutput, diff, providerVersion, promptTemplates })
+      Promise.all([loaderData.streamOutput, loaderData.providerVersion, loaderData.promptTemplates]).then(
+        ([streamOutput, providerVersion, promptTemplates]) => ({ streamOutput, providerVersion, promptTemplates })
       ),
-    [loaderData.streamOutput, loaderData.diff, loaderData.providerVersion, loaderData.promptTemplates]
+    [loaderData.streamOutput, loaderData.providerVersion, loaderData.promptTemplates]
   );
 
   return (
@@ -327,7 +325,9 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
   // keyed by parent_tool_use_id (the id of the tool_use actually running)
   const [toolProgress, setToolProgress] = useState<Record<string, number>>({});
   const [contextUsage, setContextUsage] = useState<{ contextTokens: number; contextWindow: number } | null>(null);
-  const [diffFiles, setDiffFiles] = useState<DiffFile[]>(deferred.diff.files);
+  // Changed-file summary (path + status, no diff text) for the header badge.
+  // The full diff is fetched by DiffDropdown only while its modal is open.
+  const [diffFiles, setDiffFiles] = useState<DiffFile[]>([]);
 
 
   const [pendingImages, setPendingImages] = useState<{ data: string; mediaType: string; preview: string }[]>([]);
@@ -646,16 +646,23 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
   const { connectionState } = useWebSocket(handleWsMessage);
   useStreamSubscription(useMemo(() => (sessionId ? [sessionId] : []), [sessionId]));
 
-  // After a real disconnect or a hidden-tab pause, resync session/diff. The
-  // stream itself catches up when the server acks the re-subscription.
+  // After a real disconnect or a hidden-tab pause, resync the session. The
+  // stream itself catches up when the server acks the re-subscription. The
+  // diff summary is refreshed only after a real disconnect: on resume from a
+  // hidden tab the visible-interval poll below already refreshes it.
   const needsSyncRef = useRef(false);
+  const needsDiffSyncRef = useRef(false);
   const sawDisconnectRef = useRef(false);
   useEffect(() => {
     if (connectionState === "disconnected" || connectionState === "paused") needsSyncRef.current = true;
+    if (connectionState === "disconnected") needsDiffSyncRef.current = true;
     if (connectionState === "connected" && needsSyncRef.current && sessionId) {
       needsSyncRef.current = false;
       api.getSession(sessionId).then(setSession).catch(() => {});
-      api.getDiff(sessionId).then((r) => setDiffFiles(r.files)).catch(() => {});
+      if (needsDiffSyncRef.current) {
+        needsDiffSyncRef.current = false;
+        api.getDiffSummary(sessionId).then((r) => setDiffFiles(r.files ?? [])).catch(() => {});
+      }
     }
   }, [connectionState, sessionId]);
 
@@ -733,14 +740,20 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
 
   }, [sessionId, initialSession.name, deferred.streamOutput.total]);
 
+  // Initial diff summary (not in the route loader so it doesn't delay render).
+  useEffect(() => {
+    if (!sessionId) return;
+    api.getDiffSummary(sessionId).then((r) => setDiffFiles(r.files ?? [])).catch(() => {});
+  }, [sessionId]);
+
   // Polling as fallback (stream updates are primarily via WebSocket).
-  // Paused while the tab is hidden.
+  // Paused while the tab is hidden. Only the cheap diff summary is polled.
   useVisibleInterval(() => {
     if (!sessionId) return;
     api.getSession(sessionId).then((s) => {
       setSession(s);
     }).catch(() => {});
-    api.getDiff(sessionId).then((r) => setDiffFiles(r.files)).catch(() => {});
+    api.getDiffSummary(sessionId).then((r) => setDiffFiles(r.files ?? [])).catch(() => {});
   }, 10000);
 
   const handleSend = async (e: React.FormEvent) => {
@@ -1350,7 +1363,7 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
           {session.pullRequests && session.pullRequests.map((pr) => (
             <PullRequestBadge key={pr.number} number={pr.number} state={pr.state} url={pr.url} />
           ))}
-          <DiffDropdown files={diffFiles} />
+          <DiffDropdown files={diffFiles} sessionId={sessionId} />
         </div>
       )}
 
