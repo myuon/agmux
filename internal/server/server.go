@@ -2213,23 +2213,38 @@ func collectGlobalSkills() []string {
 // helpers
 
 // slogRequestLogger returns a chi middleware that logs HTTP requests via slog.
+// largeResponseBytes is the response size (after compression) from which a
+// request is logged at Info, to find what drives mobile data usage.
+const largeResponseBytes = 100 << 10
+
+// requestLogLevel: Debug normally (these lines were ~95% of agmux.log), Info
+// for large responses, Warn for 5xx.
+func requestLogLevel(status, bytes int) slog.Level {
+	switch {
+	case status >= 500:
+		return slog.LevelWarn
+	case bytes >= largeResponseBytes:
+		return slog.LevelInfo
+	default:
+		return slog.LevelDebug
+	}
+}
+
 func slogRequestLogger(logger *slog.Logger) func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			start := time.Now()
 			next.ServeHTTP(ww, r)
-			// Debug normally (these lines were ~95% of agmux.log); 5xx stays visible.
-			level := slog.LevelDebug
-			if ww.Status() >= 500 {
-				level = slog.LevelWarn
-			}
-			logger.Log(r.Context(), level, "http request",
+			logger.Log(r.Context(), requestLogLevel(ww.Status(), ww.BytesWritten()), "http request",
 				"method", r.Method,
 				"path", r.URL.Path,
+				"query", r.URL.RawQuery,
 				"status", ww.Status(),
 				"bytes", ww.BytesWritten(),
 				"duration", time.Since(start).String(),
+				// Requests through the Cloudflare tunnel (phone etc.) carry Cf-Ray.
+				"tunnel", r.Header.Get("Cf-Ray") != "",
 			)
 		})
 	}
