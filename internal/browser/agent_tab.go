@@ -152,6 +152,49 @@ func (m *Manager) HasAgentTab(key string) bool {
 	return st != nil && st.primary != ""
 }
 
+// PrimaryAgentTab returns the live tab allocated to key by AgentTab, without
+// creating one. It returns ErrNoAgentTab when key has no tab, or its tab is
+// gone (closed, Chrome restarted, or Chrome not running).
+func (m *Manager) PrimaryAgentTab(ctx context.Context, key string) (string, error) {
+	if key == "" {
+		return "", ErrNoAgentTab
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.agents.mu.Lock()
+	var primary string
+	if st := m.agents.agents[key]; st != nil {
+		primary = st.primary
+	}
+	m.agents.mu.Unlock()
+	if primary == "" || m.isUserTargetLocked(primary) || !m.pageExistsLocked(ctx, primary) {
+		return "", ErrNoAgentTab
+	}
+	return primary, nil
+}
+
+// AttachAgentTab opens a screencast/input controller on a tab owned by key,
+// for handing it over to the user. Nothing is created, navigated or reloaded:
+// the controller is a second CDP session on the existing page, next to the
+// agent's own (through the proxy). The caller must Close it when done; that
+// detaches only this session and leaves the tab open for the agent.
+func (m *Manager) AttachAgentTab(ctx context.Context, key, targetID string) (*UserTab, error) {
+	if key == "" || targetID == "" {
+		return nil, ErrNoAgentTab
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.agents.owns(key, targetID) || m.isUserTargetLocked(targetID) || !m.pageExistsLocked(ctx, targetID) {
+		return nil, ErrNoAgentTab
+	}
+	t, err := newUserTab(ctx, m.cfg.Port, targetID, m.logger)
+	if err != nil {
+		return nil, err
+	}
+	t.handoff = true
+	return t, nil
+}
+
 // CloseAgentTab closes every tab owned by key (the allocated one and any the
 // agent opened) and drops its proxy connections. It is a no-op when there is
 // nothing for key or Chrome is not running.

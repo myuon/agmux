@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"sync"
 )
 
@@ -20,7 +21,21 @@ type Escalation struct {
 	// the user is asked to register a secret with this name. It never holds
 	// the value.
 	SecretRequest *SecretRequestInfo `json:"secretRequest,omitempty"`
+	// Handoff is set for browser-handoff requests (request_browser_handoff):
+	// the user is asked to continue in the agent's own tab.
+	Handoff bool `json:"handoff,omitempty"`
+	// HandoffTargetID is the agent tab handed over. It is resolved by the
+	// server from the session when the request is created and never comes
+	// from (or goes to) a client.
+	HandoffTargetID string `json:"-"`
 }
+
+// Errors of PendingHandoff.
+var (
+	ErrEscalationNotFound   = errors.New("escalation not found")
+	ErrEscalationNotPending = errors.New("escalation is no longer pending")
+	ErrEscalationNoHandoff  = errors.New("escalation is not a browser handoff")
+)
 
 // SecretRequestInfo describes the secret an agent asked the user to register.
 type SecretRequestInfo struct {
@@ -69,6 +84,36 @@ func (es *EscalationStore) CreateSecretRequest(id, sessionID, message string, ti
 		TimeoutSeconds: timeoutSeconds,
 		SecretRequest:  &req,
 	})
+}
+
+// CreateHandoff is Create for a browser-handoff request on targetID.
+func (es *EscalationStore) CreateHandoff(id, sessionID, message string, timeoutSeconds int, targetID string) chan string {
+	return es.add(&Escalation{
+		ID:              id,
+		SessionID:       sessionID,
+		Message:         message,
+		TimeoutSeconds:  timeoutSeconds,
+		Handoff:         true,
+		HandoffTargetID: targetID,
+	})
+}
+
+// PendingHandoff returns the session and the agent tab of an unresolved
+// browser-handoff escalation. Answered, timed-out and unknown escalations,
+// and escalations that hand over no tab, are refused.
+func (es *EscalationStore) PendingHandoff(id string) (sessionID, targetID string, err error) {
+	es.mu.Lock()
+	defer es.mu.Unlock()
+	esc, ok := es.escalations[id]
+	switch {
+	case id == "" || !ok:
+		return "", "", ErrEscalationNotFound
+	case esc.Resolved:
+		return "", "", ErrEscalationNotPending
+	case !esc.Handoff || esc.HandoffTargetID == "":
+		return "", "", ErrEscalationNoHandoff
+	}
+	return esc.SessionID, esc.HandoffTargetID, nil
 }
 
 func (es *EscalationStore) add(esc *Escalation) chan string {
