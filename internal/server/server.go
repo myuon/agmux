@@ -2322,12 +2322,29 @@ func (s *Server) getSessionDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	files, err := getWorkingTreeDiff(sess.ProjectPath)
+	// ?summary=1 returns only the changed file list (path + status, empty
+	// diff). It runs just `git status` and is what the session header badge
+	// polls; the full diff is fetched only while the diff view is open.
+	summary := r.URL.Query().Get("summary") == "1"
+	var files []diffFileEntry
+	if summary {
+		files, err = getWorkingTreeStatus(sess.ProjectPath)
+	} else {
+		files, err = getWorkingTreeDiff(sess.ProjectPath)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"files": files})
+	body, err := json.Marshal(map[string]interface{}{"files": files})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	body = append(body, '\n')
+	// The diff can be several MB; an unchanged one is answered with 304.
+	w.Header().Set("Content-Type", "application/json")
+	writeCachedBody(w, r, weakETag(body), body)
 }
 
 // parseAtReferences extracts file paths from @filename references in CLAUDE.md content.
@@ -2470,16 +2487,60 @@ func (s *Server) getSettingsJSON(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func getWorkingTreeDiff(projectPath string) ([]diffFileEntry, error) {
-	// Get file list with status
+// gitStatusPorcelain returns the trimmed `git status --porcelain` output.
+func gitStatusPorcelain(projectPath string) (string, error) {
 	cmd := exec.Command("git", "status", "--porcelain")
 	cmd.Dir = projectPath
 	out, err := cmd.Output()
 	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(string(out), "\n"), nil
+}
+
+// parseStatusLine splits a `git status --porcelain` line into the raw XY
+// status code and the (post-rename) path. ok is false for malformed lines.
+func parseStatusLine(line string) (statusCode, filePath string, ok bool) {
+	if len(line) < 4 {
+		return "", "", false
+	}
+	// git status --porcelain format: XY filename (XY is 2 chars, then 1 space)
+	statusCode = strings.TrimSpace(line[:2])
+	filePath = line[3:]
+	// Handle renamed files: "R  old -> new"
+	if idx := strings.Index(filePath, " -> "); idx >= 0 {
+		filePath = filePath[idx+4:]
+	}
+	return statusCode, filePath, true
+}
+
+// getWorkingTreeStatus returns the changed files with their status but no
+// diff text. It is much cheaper than getWorkingTreeDiff.
+func getWorkingTreeStatus(projectPath string) ([]diffFileEntry, error) {
+	statusOutput, err := gitStatusPorcelain(projectPath)
+	if err != nil {
 		return nil, err
 	}
+	files := []diffFileEntry{}
+	if statusOutput == "" {
+		return files, nil
+	}
+	for _, line := range strings.Split(statusOutput, "\n") {
+		statusCode, filePath, ok := parseStatusLine(line)
+		if !ok {
+			continue
+		}
+		files = append(files, diffFileEntry{Path: filePath, Status: mapGitStatus(statusCode)})
+	}
+	return files, nil
+}
 
-	statusOutput := strings.TrimRight(string(out), "\n")
+func getWorkingTreeDiff(projectPath string) ([]diffFileEntry, error) {
+	// Get file list with status
+	statusOutput, err := gitStatusPorcelain(projectPath)
+	if err != nil {
+		return nil, err
+	}
 	if statusOutput == "" {
 		return []diffFileEntry{}, nil
 	}
@@ -2501,15 +2562,9 @@ func getWorkingTreeDiff(projectPath string) ([]diffFileEntry, error) {
 	// Parse status lines
 	var files []diffFileEntry
 	for _, line := range strings.Split(statusOutput, "\n") {
-		if len(line) < 4 {
+		statusCode, filePath, ok := parseStatusLine(line)
+		if !ok {
 			continue
-		}
-		// git status --porcelain format: XY filename (XY is 2 chars, then 1 space)
-		statusCode := strings.TrimSpace(line[:2])
-		filePath := line[3:]
-		// Handle renamed files: "R  old -> new"
-		if idx := strings.Index(filePath, " -> "); idx >= 0 {
-			filePath = filePath[idx+4:]
 		}
 
 		// Map status codes to single letter
