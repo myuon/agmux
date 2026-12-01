@@ -74,6 +74,9 @@ type Server struct {
 	noticeMu   sync.Mutex
 	notices    map[string][]string
 	noticeSend func(id, text string) error
+
+	// Images handed out by the stream responses (see stream_images.go).
+	streamImages streamImageCache
 }
 
 func New(sessions session.SessionService, hub *Hub, devMode bool, logger *slog.Logger, sqlDB *sql.DB, port int) *Server {
@@ -102,11 +105,9 @@ func New(sessions session.SessionService, hub *Hub, devMode bool, logger *slog.L
 		// ApplyLine has already run for these lines, so subagent-owned tasks
 		// started in this batch are known.
 		newLines = sessions.AnnotateSubagentOwnedTaskLines(sessionID, newLines)
-		// Convert lines to json.RawMessage for proper JSON encoding
-		rawLines := make([]json.RawMessage, len(newLines))
-		for i, line := range newLines {
-			rawLines[i] = json.RawMessage(line)
-		}
+		// newLines are the last lines of the stream, so they start at
+		// total-len(newLines). Inline images become URLs, as in /stream.
+		rawLines := s.rewriteStreamLines(sessionID, total-len(newLines), newLines)
 		hub.BroadcastToSubscribers(sessionID, Message{
 			Type: "stream_update",
 			Data: map[string]interface{}{
@@ -232,6 +233,7 @@ func (s *Server) setupRoutes() {
 		r.Post("/sessions/{id}/clear", s.clearSession)
 		r.Get("/sessions/{id}/stream", s.getSessionStream)
 		r.Get("/sessions/{id}/stream/subagent", s.getSubagentStream)
+		r.Get("/sessions/{id}/stream/image/{key}", s.getStreamImage)
 		r.Get("/sessions/{id}/diff", s.getSessionDiff)
 		r.Get("/sessions/{id}/claude-md", s.getClaudeMD)
 		r.Get("/sessions/{id}/settings-json", s.getSettingsJSON)
@@ -1446,16 +1448,19 @@ func (s *Server) getSubagentStream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	filtered := session.FilterSubagentLines(lines, parentToolUseID)
-	if len(filtered) == 0 {
+	indexes := session.FilterSubagentLineIndexes(lines, parentToolUseID)
+	result := make([]json.RawMessage, 0, len(indexes))
+	for _, i := range indexes {
+		result = append(result, json.RawMessage(s.rewriteStreamLine(id, i, lines[i])))
+	}
+	if len(indexes) == 0 {
 		// Background subagents do not emit their messages into the stream-json;
 		// the Claude CLI writes them to a per-subagent transcript instead.
-		filtered = s.readSubagentTranscript(id, parentToolUseID, r.URL.Query().Get("agentId"))
-	}
-
-	result := make([]json.RawMessage, 0, len(filtered))
-	for _, line := range filtered {
-		result = append(result, json.RawMessage(line))
+		// Transcript lines are not part of the session stream, so their images
+		// have no stream index to refer to and stay inline.
+		for _, line := range s.readSubagentTranscript(id, parentToolUseID, r.URL.Query().Get("agentId")) {
+			result = append(result, json.RawMessage(line))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"lines": result,
@@ -1479,13 +1484,8 @@ func (s *Server) getSessionStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		lines = s.sessions.AnnotateSubagentOwnedTaskLines(id, lines)
-		var result []json.RawMessage
-		for _, line := range lines {
-			result = append(result, json.RawMessage(line))
-		}
-		if result == nil {
-			result = []json.RawMessage{}
-		}
+		// The lines run up to total, so the first one is at total-len(lines).
+		result := s.rewriteStreamLines(id, total-len(lines), lines)
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"lines": result,
 			"total": total,
@@ -1514,10 +1514,7 @@ func (s *Server) getSessionStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		lines = s.sessions.AnnotateSubagentOwnedTaskLines(id, lines)
-		result := make([]json.RawMessage, 0, len(lines))
-		for _, line := range lines {
-			result = append(result, json.RawMessage(line))
-		}
+		result := s.rewriteStreamLines(id, start, lines)
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"lines": result,
 			"total": total,
@@ -1537,13 +1534,7 @@ func (s *Server) getSessionStream(w http.ResponseWriter, r *http.Request) {
 		start = 0
 	}
 
-	var result []json.RawMessage
-	for _, line := range lines {
-		result = append(result, json.RawMessage(line))
-	}
-	if result == nil {
-		result = []json.RawMessage{}
-	}
+	result := s.rewriteStreamLines(id, start, lines)
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"lines": result,

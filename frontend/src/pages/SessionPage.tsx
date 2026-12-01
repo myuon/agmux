@@ -60,8 +60,9 @@ type DeferredData = {
   promptTemplates: PromptTemplate[];
 };
 
-// Page size for loading older history (scroll-to-top / auto-fill).
-const HISTORY_PAGE_SIZE = 300;
+// Page size for loading older history (scroll-to-top / auto-fill). Same as the
+// initial load: on mobile data every extra line costs.
+const HISTORY_PAGE_SIZE = 50;
 // If a catch-up fetch returns more lines than this, reload the tail instead of
 // appending a huge gap.
 const CATCHUP_MAX_LINES = 500;
