@@ -512,6 +512,14 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// The Read tool's size-limit error appends model-facing instructions
+// ("Use offset and limit …", "call Read again with allow_large: true …").
+// Show only the first sentence stating the limit was exceeded.
+export function stripReadSizeLimitHint(result: string): string {
+  const m = result.match(/^(\s*(?:Error: )?File content \([\d,]+ tokens\) exceeds maximum allowed tokens \([\d,]+\)\.)\s+Use offset and limit[\s\S]*$/);
+  return m ? m[1].trim() : result;
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -683,7 +691,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, stripReadSizeLimitHint(stripToolUseErrorTag(texts.join(""))));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -691,7 +699,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, stripReadSizeLimitHint(stripToolUseErrorTag(c)));
         }
       }
     }
