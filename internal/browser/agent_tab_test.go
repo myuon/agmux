@@ -34,6 +34,8 @@ type tabsChrome struct {
 	openers map[string]string // target id -> opener id (for getTargets)
 	methods []string          // every browser-level method that reached the fake
 	autoAtt []map[string]any  // params of Target.setAutoAttach
+	// pageCalls records page-level methods per target id (/devtools/page/<id>).
+	pageCalls map[string][]string
 }
 
 func newTabsChrome(t *testing.T) *tabsChrome {
@@ -126,13 +128,21 @@ func newTabsChrome(t *testing.T) *tabsChrome {
 			return
 		}
 		defer c.Close()
+		id := strings.TrimPrefix(r.URL.Path, "/devtools/page/")
 		for {
 			var req struct {
-				ID int64 `json:"id"`
+				ID     int64  `json:"id"`
+				Method string `json:"method"`
 			}
 			if c.ReadJSON(&req) != nil {
 				return
 			}
+			f.mu.Lock()
+			if f.pageCalls == nil {
+				f.pageCalls = map[string][]string{}
+			}
+			f.pageCalls[id] = append(f.pageCalls[id], req.Method)
+			f.mu.Unlock()
 			if req.ID != 0 {
 				c.WriteJSON(map[string]any{"id": req.ID, "result": map[string]any{}})
 			}

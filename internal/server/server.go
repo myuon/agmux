@@ -1054,6 +1054,9 @@ type createEscalationRequest struct {
 	// SecretName marks a secret-registration request (request_secret).
 	SecretName        string `json:"secret_name,omitempty"`
 	SecretDescription string `json:"secret_description,omitempty"`
+	// Handoff marks a browser-handoff request (request_browser_handoff). The
+	// tab handed over is the session's agent tab, resolved here.
+	Handoff bool `json:"handoff,omitempty"`
 }
 
 func (s *Server) createEscalation(w http.ResponseWriter, r *http.Request) {
@@ -1084,11 +1087,25 @@ func (s *Server) createEscalation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if req.Handoff && (req.LoginURL != "" || req.SecretName != "") {
+		writeError(w, http.StatusBadRequest, "handoff cannot be combined with login_url or secret_name")
+		return
+	}
+
 	// Get session name for notification
 	sess, err := s.sessions.Get(sessionID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
+	}
+
+	var handoffTarget string
+	if req.Handoff {
+		handoffTarget, err = s.resolveHandoffTarget(r.Context(), sessionID)
+		if err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 	}
 
 	s.recordSessionAction(sessionID, "escalation", req.Message)
@@ -1108,6 +1125,8 @@ func (s *Server) createEscalation(w http.ResponseWriter, r *http.Request) {
 	if req.SecretName != "" {
 		secretReq = &SecretRequestInfo{Name: req.SecretName, Description: req.SecretDescription, ProjectPath: sess.ProjectPath}
 		ch = s.escalations.CreateSecretRequest(req.ID, sessionID, req.Message, timeoutSeconds, *secretReq)
+	} else if req.Handoff {
+		ch = s.escalations.CreateHandoff(req.ID, sessionID, req.Message, timeoutSeconds, handoffTarget)
 	} else {
 		ch = s.escalations.CreateWithLoginURL(req.ID, sessionID, req.Message, timeoutSeconds, req.LoginURL)
 	}
@@ -1131,6 +1150,7 @@ func (s *Server) createEscalation(w http.ResponseWriter, r *http.Request) {
 			"timeoutSeconds": timeoutSeconds,
 			"loginUrl":       req.LoginURL,
 			"secretRequest":  secretReq,
+			"handoff":        req.Handoff,
 		},
 	})
 	timeout := time.Duration(timeoutSeconds) * time.Second

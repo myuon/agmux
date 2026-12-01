@@ -309,7 +309,7 @@ export const api = {
     request<{ files: { name: string; content: string }[] }>(`/sessions/${id}/settings-json`),
 
   getPendingEscalation: (sessionId: string) =>
-    request<{ escalation: { id: string; sessionId: string; message: string; timedOut?: boolean; timeoutSeconds?: number; loginUrl?: string; secretRequest?: SecretRequestInfo } | null }>(`/sessions/${sessionId}/escalate`),
+    request<{ escalation: { id: string; sessionId: string; message: string; timedOut?: boolean; timeoutSeconds?: number; loginUrl?: string; handoff?: boolean; secretRequest?: SecretRequestInfo } | null }>(`/sessions/${sessionId}/escalate`),
 
   /** Store the secret a request_secret escalation asked for and resolve it. */
   resolveSecretRequest: (sessionId: string, escalationId: string, body: SecretRegisterBody) =>
