@@ -335,6 +335,8 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
   const [sendError, setSendError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingEscalationId, setPendingEscalationId] = useState<string | null>(null);
+  const pendingEscalationIdRef = useRef<string | null>(null);
+  pendingEscalationIdRef.current = pendingEscalationId;
   const [escalationMessage, setEscalationMessage] = useState<string | null>(null);
   const [escalationTimedOut, setEscalationTimedOut] = useState(false);
   const [escalationTimeoutSeconds, setEscalationTimeoutSeconds] = useState(300);
@@ -587,6 +589,23 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
       const data = msg.data as { id: string; sessionId: string };
       if (data.sessionId === sessionId) {
         setEscalationTimedOut(true);
+      }
+    }
+    if (msg.type === "escalation_cancelled") {
+      // The waiting request went away (client disconnected / call cancelled).
+      const data = msg.data as { id: string; sessionId: string };
+      if (data.sessionId === sessionId && pendingEscalationIdRef.current === data.id) {
+        setPendingEscalationId(null);
+        setEscalationMessage(null);
+        setEscalationTimedOut(false);
+        setEscalationLoginUrl(null);
+        setEscalationSecretRequest(null);
+      }
+    }
+    if (msg.type === "permission_cancelled") {
+      const data = msg.data as { id: string; sessionId: string };
+      if (data.sessionId === sessionId) {
+        setPendingPermission((prev) => (prev && prev.id === data.id ? null : prev));
       }
     }
     if (msg.type === "permission_prompt") {
