@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/myuon/agmux/internal/automation"
@@ -909,20 +910,59 @@ func (s *Server) handlePermissionPrompt(args json.RawMessage) (interface{}, *jso
 	return toolResult(string(resultJSON), false), nil
 }
 
+// Long-poll retry settings. The daemon answers 504 "request cancelled" (or
+// drops the connection) when it restarts while a request is waiting; the MCP
+// process stays alive, so we re-POST the same body until the daemon is back.
+var (
+	longPollRetryWindow     = 2 * time.Minute
+	longPollRetryMinBackoff = time.Second
+	longPollRetryMaxBackoff = 5 * time.Second
+)
+
+// postLongPoll POSTs body to url (no client timeout, since it blocks until the
+// user answers) and retries on 504 or connection errors within
+// longPollRetryWindow. When the window is exhausted the last response/error is
+// returned as-is. The caller must close the returned response body.
+func postLongPoll(url, body string) (*http.Response, error) {
+	client := &http.Client{}
+	deadline := time.Now().Add(longPollRetryWindow)
+	backoff := longPollRetryMinBackoff
+	for attempt := 1; ; attempt++ {
+		req, err := http.NewRequest("POST", url, strings.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		retry := false
+		if err != nil {
+			retry = true
+		} else if resp.StatusCode == http.StatusGatewayTimeout {
+			retry = true
+		}
+		if !retry || time.Now().Add(backoff).After(deadline) {
+			return resp, err
+		}
+		if resp != nil {
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+		}
+		slog.Warn("mcp: long-poll interrupted (daemon restarting?), retrying", "url", url, "attempt", attempt, "err", err, "backoff", backoff)
+		time.Sleep(backoff)
+		backoff *= 2
+		if backoff > longPollRetryMaxBackoff {
+			backoff = longPollRetryMaxBackoff
+		}
+	}
+}
+
 func (s *Server) apiPermissionPrompt(sessionID string, toolName string, toolInput json.RawMessage, toolUseID string) (string, bool, error) {
 	permissionID := uuid.New().String()
 	url := fmt.Sprintf("%s/api/sessions/%s/permission", s.apiURL, sessionID)
 	body := fmt.Sprintf(`{"id":%s,"tool_name":%s,"input":%s,"tool_use_id":%s,"timeout_seconds":300}`,
 		jsonString(permissionID), jsonString(toolName), string(toolInput), jsonString(toolUseID))
 
-	req, err := http.NewRequest("POST", url, strings.NewReader(body))
-	if err != nil {
-		return "", false, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := postLongPoll(url, body)
 	if err != nil {
 		return "", false, err
 	}
@@ -993,15 +1033,7 @@ func (s *Server) apiEscalateWith(sessionID string, message string, timeoutSecond
 	}
 	body := string(bodyBytes)
 
-	req, err := http.NewRequest("POST", url, strings.NewReader(body))
-	if err != nil {
-		return "", false, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	// Use a client without timeout since this call blocks until user responds
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := postLongPoll(url, body)
 	if err != nil {
 		return "", false, err
 	}
