@@ -542,6 +542,19 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// WebFetch results can contain a harness note for the model in the middle of the text:
+// "[The verbatim page text stops here, N of M characters in; ... remaining K characters.]"
+// Replace it with a short marker on its own line.
+const WEBFETCH_SPLIT_NOTE_RE =
+  /\[The verbatim page text stops here, (\d+) of (\d+) characters in;[^\]]*?remaining (\d+) characters\.\]/g;
+export function rewriteWebFetchSplitNote(result: string): string {
+  return result.replace(
+    WEBFETCH_SPLIT_NOTE_RE,
+    (_m, head: string, total: string, rest: string) =>
+      `（ここまで原文 ${head} / ${total} 文字。以下は残り ${rest} 文字の要約）`,
+  );
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -713,7 +726,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, rewriteWebFetchSplitNote(stripToolUseErrorTag(texts.join(""))));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -721,7 +734,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, rewriteWebFetchSplitNote(stripToolUseErrorTag(c)));
         }
       }
     }

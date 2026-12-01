@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { webFetchSplitNoteLines } from "./webFetchSplitNote";
 import { peerMessageLines } from "./peerMessage";
 import { mockSessions } from "./sessionListScenarios";
 import type { Session } from "../../types/session";
@@ -186,6 +187,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Tool Use Error",
     description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示）",
     lines: toolUseErrorLines,
+  },
+  {
+    id: "web-fetch-split-note",
+    type: "stream",
+    label: "WebFetch Split Note",
+    description: "WebFetch 結果途中の「原文はここまで」注記を短い表示に置き換える",
+    lines: webFetchSplitNoteLines,
   },
   {
     id: "send-error",
