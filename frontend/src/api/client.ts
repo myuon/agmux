@@ -240,7 +240,7 @@ export const api = {
     request<{ lines: unknown[]; total: number; start?: number }>(`/sessions/${id}/stream?limit=${limit}`),
 
   // Older history page: lines in [max(0, before - limit), before).
-  getStreamOutputBefore: (id: string, before: number, limit = 300) =>
+  getStreamOutputBefore: (id: string, before: number, limit = 50) =>
     request<{ lines: unknown[]; total: number; start: number }>(
       `/sessions/${id}/stream?before=${before}&limit=${limit}`
     ),
