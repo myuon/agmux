@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,6 +26,19 @@ var sessionIDProperty = map[string]interface{}{
 type Server struct {
 	sessionID string
 	apiURL    string
+	// ctx is the context of the request being handled (HTTP transport only).
+	// Blocking calls to the agmux API (escalate, permission prompt) inherit it,
+	// so that when the CLI abandons the MCP request the API request is
+	// cancelled too and the pending escalation is cleaned up.
+	ctx context.Context
+}
+
+// requestContext returns the context for outgoing API requests.
+func (s *Server) requestContext() context.Context {
+	if s.ctx != nil {
+		return s.ctx
+	}
+	return context.Background()
 }
 
 func NewServer() *Server {
@@ -46,6 +60,13 @@ func NewServerForHTTP(sessionID, apiURL string) *Server {
 // HandleJSONRPC processes a single JSON-RPC request body and returns the response body.
 // This is intended for use from an HTTP handler.
 func (s *Server) HandleJSONRPC(requestBody []byte) []byte {
+	return s.HandleJSONRPCContext(context.Background(), requestBody)
+}
+
+// HandleJSONRPCContext is HandleJSONRPC bound to ctx (normally the incoming
+// HTTP request's context). Blocking tool calls are cancelled when ctx is done.
+func (s *Server) HandleJSONRPCContext(ctx context.Context, requestBody []byte) []byte {
+	s.ctx = ctx
 	var req jsonRPCRequest
 	if err := json.Unmarshal(requestBody, &req); err != nil {
 		resp := jsonRPCResponse{
@@ -893,7 +914,7 @@ func (s *Server) apiPermissionPrompt(sessionID string, toolName string, toolInpu
 	body := fmt.Sprintf(`{"id":%s,"tool_name":%s,"input":%s,"tool_use_id":%s,"timeout_seconds":300}`,
 		jsonString(permissionID), jsonString(toolName), string(toolInput), jsonString(toolUseID))
 
-	req, err := http.NewRequest("POST", url, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(s.requestContext(), "POST", url, strings.NewReader(body))
 	if err != nil {
 		return "", false, err
 	}
@@ -971,7 +992,7 @@ func (s *Server) apiEscalateWith(sessionID string, message string, timeoutSecond
 	}
 	body := string(bodyBytes)
 
-	req, err := http.NewRequest("POST", url, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(s.requestContext(), "POST", url, strings.NewReader(body))
 	if err != nil {
 		return "", false, err
 	}

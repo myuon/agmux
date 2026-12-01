@@ -2586,7 +2586,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mcpServer := mcp.NewServerForHTTP(sessionID, apiURL)
-	respBody := mcpServer.HandleJSONRPC(body)
+	respBody := mcpServer.HandleJSONRPCContext(r.Context(), body)
 	if respBody == nil {
 		// Notification — no response needed
 		w.WriteHeader(http.StatusNoContent)
