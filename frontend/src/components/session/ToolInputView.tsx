@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { HighlightedCode, HighlightedDiff } from "../ui/HighlightedCode";
+import { summarizeBashBackgroundResult } from "../../models/bashBackground";
 import { summarizeAsyncAgentLaunch } from "../../models/asyncAgent";
 import { langFromPath, parseNumberedLines, type CodeLang } from "../../models/codeView";
 import { isAgentToolName } from "../../models/stream";
@@ -143,6 +144,8 @@ export function ToolResultView({ toolName, input, result, isError }: {
       </div>
     );
   }
+  const bgSummary = toolName === "Bash" && !isError ? summarizeBashBackgroundResult(result) : null;
+  if (bgSummary) return <pre className={plainOutputClass}>{bgSummary}</pre>;
   const asyncSummary = isAgentToolName(toolName) ? summarizeAsyncAgentLaunch(result) : null;
   if (asyncSummary) return <pre className={plainOutputClass}>{asyncSummary}</pre>;
   // Agent/Task results and SendMessage results that resume a subagent carry the
