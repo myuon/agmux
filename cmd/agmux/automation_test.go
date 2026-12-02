@@ -222,3 +222,59 @@ func TestResolveAutomationID(t *testing.T) {
 		}
 	})
 }
+
+func TestAutomationUpdateSendsOnlyChangedFields(t *testing.T) {
+	var putBody map[string]interface{}
+	api, _ := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			json.NewEncoder(w).Encode(automation.Automation{ID: "auto-1", Name: "keep", Prompt: "old", TriggerType: automation.TriggerCron, TriggerValue: "0 9 * * *", ProjectPath: "/p", Enabled: false})
+		case http.MethodPut:
+			if r.URL.Path != "/api/automations/auto-1" {
+				t.Errorf("path = %s", r.URL.Path)
+			}
+			json.NewDecoder(r.Body).Decode(&putBody)
+			json.NewEncoder(w).Encode(automation.Automation{ID: "auto-1", Name: "keep", Prompt: "new"})
+		}
+	}))
+	cmd := automationUpdateCmd()
+	cmd.SetArgs([]string{"--prompt", "new"})
+	if err := cmd.ParseFlags([]string{"--prompt", "new"}); err != nil {
+		t.Fatal(err)
+	}
+	patch, err := buildAutomationPatch(cmd, strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.update("auto-1", patch); err != nil {
+		t.Fatal(err)
+	}
+	if putBody["prompt"] != "new" || putBody["name"] != "keep" || putBody["triggerValue"] != "0 9 * * *" || putBody["projectPath"] != "/p" || putBody["enabled"] != false {
+		t.Errorf("unexpected body: %v", putBody)
+	}
+	for _, k := range []string{"model", "maxRuns", "until", "watchMetric", "watchDirection", "watchTarget"} {
+		if _, ok := putBody[k]; ok {
+			t.Errorf("%s should not be sent when its flag is unset", k)
+		}
+	}
+}
+
+func TestBuildAutomationPatchPromptFileStdin(t *testing.T) {
+	cmd := automationUpdateCmd()
+	if err := cmd.ParseFlags([]string{"--prompt-file", "-", "--cron", "0 8 * * *", "--max-runs", "3"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := buildAutomationPatch(cmd, strings.NewReader("from stdin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Prompt == nil || *p.Prompt != "from stdin" || *p.TriggerType != "cron" || *p.TriggerValue != "0 8 * * *" || *p.MaxRuns != 3 || p.Name != nil {
+		t.Errorf("unexpected patch: %+v", p)
+	}
+	cmd = automationUpdateCmd()
+	cmd.ParseFlags([]string{"--interval", "1h", "--cron", "0 8 * * *"})
+	if _, err := buildAutomationPatch(cmd, strings.NewReader("")); err == nil {
+		t.Error("expected error for interval+cron")
+	}
+}
