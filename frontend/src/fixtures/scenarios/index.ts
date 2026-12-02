@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { monitorLines } from "./monitor";
 import { scheduleWakeupLines } from "./scheduleWakeup";
 import { writeAliasLines } from "./writeAlias";
 import { webFetchNoteLines } from "./webFetchNote";
@@ -258,6 +259,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "ScheduleWakeup",
     description: "ScheduleWakeup の結果（モデル向けの指示を除いて要約表示）",
     lines: scheduleWakeupLines,
+  },
+  {
+    id: "monitor",
+    type: "stream",
+    label: "Monitor",
+    description: "Monitor 起動の結果（モデル向けの指示を除いて要約表示）",
+    lines: monitorLines,
   },
   {
     id: "send-error",

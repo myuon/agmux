@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { HighlightedCode, HighlightedDiff } from "../ui/HighlightedCode";
+import { summarizeMonitorResult } from "../../models/monitor";
 import { summarizeBashBackgroundResult } from "../../models/bashBackground";
 import { summarizeAsyncAgentLaunch } from "../../models/asyncAgent";
 import { langFromPath, parseNumberedLines, type CodeLang } from "../../models/codeView";
@@ -145,6 +146,8 @@ export function ToolResultView({ toolName, input, result, isError }: {
       </div>
     );
   }
+  const monitorSummary = toolName === "Monitor" && !isError ? summarizeMonitorResult(result) : null;
+  if (monitorSummary) return <pre className={plainOutputClass}>{monitorSummary}</pre>;
   const wakeupSummary = toolName === "ScheduleWakeup" && !isError ? summarizeScheduleWakeupResult(result) : null;
   if (wakeupSummary) return <pre className={plainOutputClass}>{wakeupSummary}</pre>;
   const bgSummary = toolName === "Bash" && !isError ? summarizeBashBackgroundResult(result) : null;
