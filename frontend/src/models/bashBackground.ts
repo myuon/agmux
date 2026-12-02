@@ -1,0 +1,54 @@
+// A run_in_background launch has no output yet, so its boilerplate must start the
+// result. A command moved to the background on timeout has its output so far
+// printed before the boilerplate, so MOVED_RE may start on any line (`m` flag);
+// BOILERPLATE_TAIL_RE then checks the boilerplate runs to the end of the result.
+const LAUNCH_RE = /^Command running in background with ID: ([\w-]+)\. Output is being written to: (\S+?)\.?(?:\s|$)/;
+const MOVED_RE =
+  /^Command did not complete within its (\d+)s timeout and was moved to the background \(ID: ([\w-]+)\)\. Output is being written to: (\S+?)\.?(?:\s|$)/m;
+const BOILERPLATE_TAIL_RE = /^[^\n]*(?:\nSession cwd remains [^\n]*)?$/;
+const CWD_RE = /\nSession cwd remains (.+?); directory changes made by the backgrounded command do not apply to subsequent commands\.\s*$/;
+const TERMINATED_ON_FINAL = "it is terminated when you give your final response";
+const AUTO_STOP_RE = /If it is still running after (\d+)m in the background, it will be stopped/;
+
+/**
+ * Summarize the model-facing boilerplate Claude Code returns when a Bash
+ * command runs in the background (run_in_background) or is moved there on
+ * timeout. The task ID and output file are left out because the background
+ * task section of the tool call already shows them. Output printed before the
+ * boilerplate is kept as `output`. Returns null for any other text so it is
+ * shown as-is.
+ */
+export function summarizeBashBackgroundResult(
+  result: string,
+): { output: string; summary: string } | null {
+  const trimmed = result.trim();
+  const launch = trimmed.match(LAUNCH_RE);
+  const moved = launch ? null : trimmed.match(MOVED_RE);
+  const m = launch ?? moved;
+  if (!m) return null;
+  const output = trimmed.slice(0, m.index).trimEnd();
+  const text = trimmed.slice(m.index);
+  // Only the boilerplate line (and the optional cwd note) may follow the match;
+  // otherwise the sentence is part of the command's own output.
+  if (!BOILERPLATE_TAIL_RE.test(text)) return null;
+
+  const lines: string[] = [];
+  lines.push(
+    launch
+      ? "バックグラウンドで実行中"
+      : `${moved![1]}秒でタイムアウトしたため、バックグラウンドに移しました`,
+  );
+  if (text.includes(TERMINATED_ON_FINAL)) {
+    lines.push("最終応答までに終わらなければ打ち切られます");
+  } else {
+    const autoStop = text.match(AUTO_STOP_RE);
+    lines.push(
+      autoStop
+        ? `完了すると通知されます（${autoStop[1]}分を超えると停止されます）`
+        : "完了すると通知されます",
+    );
+  }
+  const cwd = text.match(CWD_RE);
+  if (cwd) lines.push(`cwd: ${cwd[1]}（コマンド内のディレクトリ移動は以降に引き継がれません）`);
+  return { output, summary: lines.join("\n") };
+}

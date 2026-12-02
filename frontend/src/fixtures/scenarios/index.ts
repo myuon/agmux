@@ -9,7 +9,21 @@ import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from ".
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
 import { webFetchSplitNoteLines } from "./webFetchSplitNote";
+import { readSizeLimitLines } from "./readSizeLimit";
+import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
+import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
+import { webFetchNoticeLines } from "./webFetchNotice";
+import { monitorLines } from "./monitor";
+import { scheduleWakeupLines } from "./scheduleWakeup";
+import { writeAliasLines } from "./writeAlias";
+import { webFetchNoteLines } from "./webFetchNote";
+import { staleReadHintLines } from "./staleReadHint";
+import { fileStateNoteLines } from "./fileStateNote";
+import { webSearchReminderLines } from "./webSearchReminder";
+import { fetchedWebContentLines } from "./fetchedWebContent";
+import { systemReminderLines } from "./systemReminder";
 import { peerMessageLines } from "./peerMessage";
+import { persistedOutputLines } from "./persistedOutput";
 import { mockSessions } from "./sessionListScenarios";
 import type { Session } from "../../types/session";
 
@@ -175,6 +189,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: resultEventErrorLines,
   },
   {
+    id: "persisted-output",
+    type: "stream",
+    label: "Persisted Output",
+    description: "<persisted-output> で包まれた大きなツール出力（タグを除いて表示）",
+    lines: persistedOutputLines,
+  },
+  {
     id: "peer-message",
     type: "stream",
     label: "Peer Message",
@@ -187,6 +208,97 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Tool Use Error",
     description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示）",
     lines: toolUseErrorLines,
+  },
+  {
+    id: "system-reminder",
+    type: "stream",
+    label: "System Reminder",
+    description: "<system-reminder> の注記付きツール結果（タグを除いて表示）",
+    lines: systemReminderLines,
+  },
+  {
+    id: "fetched-web-content",
+    type: "stream",
+    label: "WebFetch Result",
+    description: "<fetched-web-content> で包まれた WebFetch の結果（前置き文とタグを除いて表示）",
+    lines: fetchedWebContentLines,
+  },
+  {
+    id: "web-search-reminder",
+    type: "stream",
+    label: "WebSearch Reminder",
+    description: "末尾に REMINDER 文が付いた WebSearch 結果（REMINDER 文を除いて表示）",
+    lines: webSearchReminderLines,
+  },
+  {
+    id: "file-state-note",
+    type: "stream",
+    label: "File State Note",
+    description: "Write/Edit 結果末尾のモデル向け注記（file state is current…）を除いて表示",
+    lines: fileStateNoteLines,
+  },
+  {
+    id: "stale-read-hint",
+    type: "stream",
+    label: "Stale Read Hint",
+    description: "Bash 結果末尾の「This command modified N file(s) you've previously read」注記（表示しない）",
+    lines: staleReadHintLines,
+  },
+  {
+    id: "web-fetch-note",
+    type: "stream",
+    label: "WebFetch Truncation Note",
+    description: "末尾に [WebFetch note: …] が付いた途中までの WebFetch 結果（呼び直しの指示を除いて表示）",
+    lines: webFetchNoteLines,
+  },
+  {
+    id: "write-alias",
+    type: "stream",
+    label: "Write (path/file_text)",
+    description: "Write が path / file_text エイリアスで呼ばれてもファイル名と本文を表示する",
+    lines: writeAliasLines,
+  },
+  {
+    id: "schedule-wakeup",
+    type: "stream",
+    label: "ScheduleWakeup",
+    description: "ScheduleWakeup の結果（モデル向けの指示を除いて要約表示）",
+    lines: scheduleWakeupLines,
+  },
+  {
+    id: "monitor",
+    type: "stream",
+    label: "Monitor",
+    description: "Monitor 起動の結果（モデル向けの指示を除いて要約表示）",
+    lines: monitorLines,
+  },
+  {
+    id: "webfetch-notice",
+    type: "stream",
+    label: "WebFetch Notice",
+    description: "WebFetch の本文未取得（HTTP 404）とリダイレクト検出の結果（モデル向け指示を除いて表示）",
+    lines: webFetchNoticeLines,
+  },
+  {
+    id: "modified-on-disk-note",
+    type: "stream",
+    label: "Modified On Disk Note",
+    description: "Edit 結果末尾の「modified on disk」注記からモデル向けの指示を除いて表示",
+    lines: modifiedOnDiskNoteLines,
+  },
+  {
+    id: "tool-result-text-blocks",
+    type: "stream",
+    label: "Tool Result Text Blocks",
+    description: "複数の text ブロックからなる tool_result（ブロックの境目で改行する）",
+    lines: toolResultTextBlocksLines,
+  },
+  {
+    id: "read-size-limit",
+    type: "stream",
+    label: "Read size limit",
+    description: "Read のサイズ超過エラー（モデル向けの指示を除いて表示）",
+    lines: readSizeLimitLines,
   },
   {
     id: "web-fetch-split-note",
