@@ -22,6 +22,8 @@ type RemoteBrowser interface {
 	Stop(ctx context.Context) (browser.Status, browser.StopResult, error)
 	UserTab(ctx context.Context) (*browser.UserTab, error)
 	AgentTab(ctx context.Context, key string) (browser.AgentTab, error)
+	PrimaryAgentTab(ctx context.Context, key string) (string, error)
+	AttachAgentTab(ctx context.Context, key, targetID string) (*browser.UserTab, error)
 	CloseAgentTab(ctx context.Context, key string) error
 	ServeAgentCDP(ctx context.Context, key string, client *websocket.Conn) error
 	Shutdown(ctx context.Context)
@@ -212,6 +214,38 @@ func (s *Server) remoteBrowserAgentCDP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// resolveHandoffTarget returns the live agent tab of sessionID for a new
+// handoff request. A session that never called get_logged_in_browser (or whose
+// tab is gone) gets an error telling the agent what to do.
+func (s *Server) resolveHandoffTarget(ctx context.Context, sessionID string) (string, error) {
+	if s.remoteBrowser == nil {
+		return "", errors.New("remote browser is not configured")
+	}
+	id, err := s.remoteBrowser.PrimaryAgentTab(ctx, sessionID)
+	if err != nil {
+		return "", errors.New("this session has no browser tab to hand over: call get_logged_in_browser first and operate the page in that tab")
+	}
+	return id, nil
+}
+
+// handoffTarget validates a handoff escalation for the screencast WS and
+// returns its session and tab, or an HTTP status for the refusal.
+func (s *Server) handoffTarget(escalationID string) (sessionID, targetID string, code int, err error) {
+	if s.escalations == nil {
+		return "", "", http.StatusNotFound, ErrEscalationNotFound
+	}
+	sessionID, targetID, err = s.escalations.PendingHandoff(escalationID)
+	switch {
+	case errors.Is(err, ErrEscalationNotFound):
+		return "", "", http.StatusNotFound, err
+	case errors.Is(err, ErrEscalationNotPending):
+		return "", "", http.StatusGone, err
+	case err != nil:
+		return "", "", http.StatusBadRequest, err
+	}
+	return sessionID, targetID, http.StatusOK, nil
+}
+
 // remoteBrowserWS relays screencast frames to the client and client input to
 // the user tab. It uses its own upgrader with strict Origin validation; the
 // permissive upgrader in ws.go is intentionally not reused.
@@ -229,10 +263,35 @@ func (s *Server) remoteBrowserWS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "remote browser is not running")
 		return
 	}
-	tab, err := s.remoteBrowser.UserTab(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+	// ?handoff=<escalationId> shows the agent tab a pending handoff request
+	// hands over. The tab is looked up from the escalation (resolved by the
+	// server when it was created); a client can never pick a target itself.
+	handoffID := r.URL.Query().Get("handoff")
+	var tab *browser.UserTab
+	if handoffID != "" {
+		sessionID, targetID, code, err := s.handoffTarget(handoffID)
+		if err != nil {
+			writeError(w, code, err.Error())
+			return
+		}
+		tab, err = s.remoteBrowser.AttachAgentTab(r.Context(), sessionID, targetID)
+		if err != nil {
+			code := http.StatusInternalServerError
+			if errors.Is(err, browser.ErrNoAgentTab) {
+				code = http.StatusGone
+			}
+			writeError(w, code, err.Error())
+			return
+		}
+		// Detach only our CDP session; the agent keeps its tab.
+		defer tab.Close()
+	} else {
+		var err error
+		tab, err = s.remoteBrowser.UserTab(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 
 	up := websocket.Upgrader{
@@ -289,8 +348,22 @@ func (s *Server) remoteBrowserWS(w http.ResponseWriter, r *http.Request) {
 
 	ping := time.NewTicker(pingPeriod)
 	defer ping.Stop()
+	// A handoff ends when its escalation is answered or times out: the agent
+	// resumes in the tab, so the user's control is cut off.
+	var handoffCheck <-chan time.Time
+	if handoffID != "" {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		handoffCheck = t.C
+	}
 	for {
 		select {
+		case <-handoffCheck:
+			if _, _, _, err := s.handoffTarget(handoffID); err != nil {
+				conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				conn.WriteJSON(map[string]string{"type": "handoff_ended"})
+				return
+			}
 		case msg, ok := <-sub.C:
 			if !ok {
 				return
