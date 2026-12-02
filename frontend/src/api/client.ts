@@ -234,11 +234,13 @@ export const api = {
 
   // `start` is the index of lines[0] within the full (non-transient) history;
   // use it as the cursor for getStreamOutputBefore.
-  getStreamOutput: (id: string, limit = 200) =>
+  // The initial load is kept small (mobile data); older lines are paged in
+  // on scroll with getStreamOutputBefore.
+  getStreamOutput: (id: string, limit = 50) =>
     request<{ lines: unknown[]; total: number; start?: number }>(`/sessions/${id}/stream?limit=${limit}`),
 
   // Older history page: lines in [max(0, before - limit), before).
-  getStreamOutputBefore: (id: string, before: number, limit = 300) =>
+  getStreamOutputBefore: (id: string, before: number, limit = 50) =>
     request<{ lines: unknown[]; total: number; start: number }>(
       `/sessions/${id}/stream?before=${before}&limit=${limit}`
     ),
@@ -299,8 +301,15 @@ export const api = {
   restartController: () =>
     request<Session>("/sessions/controller/restart", { method: "POST" }),
 
+  // Full diff (can be several MB). Fetch only while the diff view is open.
+  // The server sends an ETag with "no-cache", so the browser revalidates
+  // with If-None-Match and an unchanged diff costs a 304.
   getDiff: (id: string) =>
     request<{ files: DiffFile[] }>(`/sessions/${id}/diff`),
+
+  // Changed files only (path + status, empty diff); cheap, for the badge.
+  getDiffSummary: (id: string) =>
+    request<{ files: DiffFile[] }>(`/sessions/${id}/diff?summary=1`),
 
   getClaudeMD: (id: string) =>
     request<{ files: { path: string; content: string }[] }>(`/sessions/${id}/claude-md`),
@@ -309,7 +318,7 @@ export const api = {
     request<{ files: { name: string; content: string }[] }>(`/sessions/${id}/settings-json`),
 
   getPendingEscalation: (sessionId: string) =>
-    request<{ escalation: { id: string; sessionId: string; message: string; timedOut?: boolean; timeoutSeconds?: number; loginUrl?: string; secretRequest?: SecretRequestInfo } | null }>(`/sessions/${sessionId}/escalate`),
+    request<{ escalation: { id: string; sessionId: string; message: string; timedOut?: boolean; timeoutSeconds?: number; loginUrl?: string; handoff?: boolean; secretRequest?: SecretRequestInfo } | null }>(`/sessions/${sessionId}/escalate`),
 
   /** Store the secret a request_secret escalation asked for and resolve it. */
   resolveSecretRequest: (sessionId: string, escalationId: string, body: SecretRegisterBody) =>

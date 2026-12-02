@@ -31,7 +31,9 @@ import {
   type ZoomState,
   normalizeUrl,
   parseFocusMessage,
+  parseHandoffRequestParams,
   parseLoginRequestParams,
+  remoteBrowserWsPath,
   screenDeltaToPage,
   sinkInputType,
   VIEWPORT_STORAGE_KEY,
@@ -91,6 +93,14 @@ export function RemoteBrowserPage() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const loginNavigatedRef = useRef(false);
+  // Browser handoff: the user operates the agent's own tab.
+  const handoffReq = parseHandoffRequestParams(location.search);
+  const handoffId = handoffReq?.escalationId ?? null;
+  const handoffSessionId = handoffReq?.sessionId ?? null;
+  const [handoffState, setHandoffState] = useState<LoginState>("loading");
+  const [handoffMessage, setHandoffMessage] = useState<string | null>(null);
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
   const [running, setRunning] = useState<boolean | null>(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -132,11 +142,12 @@ export function RemoteBrowserPage() {
 
   const sendViewport = useCallback(
     (mode: ViewportMode) => {
+      if (handoffId) return; // the agent's tab keeps its own viewport
       const r = frameAreaRef.current?.getBoundingClientRect();
       const height = mode === "mobile" && r ? mobileViewportHeight(r.width, r.height) : 0;
       send({ type: "viewport", mode, height });
     },
-    [send],
+    [send, handoffId],
   );
   const changeViewport = (mode: ViewportMode) => {
     if (mode === viewportModeRef.current) return;
@@ -171,6 +182,28 @@ export function RemoteBrowserPage() {
     };
   }, [loginEscalationId, loginSessionId]);
 
+  // Browser handoff: look up the pending request (agent's message) for the bar.
+  useEffect(() => {
+    if (!handoffId || !handoffSessionId) return;
+    let cancelled = false;
+    setHandoffState("loading");
+    api
+      .getPendingEscalation(handoffSessionId)
+      .then((r) => {
+        if (cancelled) return;
+        if (r.escalation && r.escalation.id === handoffId) {
+          setHandoffMessage(r.escalation.message ?? null);
+          setHandoffState("pending");
+        } else {
+          setHandoffState("gone");
+        }
+      })
+      .catch(() => !cancelled && setHandoffState("gone"));
+    return () => {
+      cancelled = true;
+    };
+  }, [handoffId, handoffSessionId]);
+
   // Initial status
   useEffect(() => {
     let cancelled = false;
@@ -185,6 +218,11 @@ export function RemoteBrowserPage() {
   // WebSocket with automatic reconnect while Chrome is running
   useEffect(() => {
     if (!running) return;
+    // Handoff: only attach while the request is pending (never reconnect once ended).
+    if (handoffId && handoffState !== "pending") {
+      setConn("disconnected");
+      return;
+    }
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let backoff = 1000;
@@ -192,7 +230,7 @@ export function RemoteBrowserPage() {
     const connect = () => {
       setConn("connecting");
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${protocol}//${window.location.host}/api/remote-browser/ws`);
+      const ws = new WebSocket(`${protocol}//${window.location.host}${remoteBrowserWsPath(handoffId)}`);
       wsRef.current = ws;
       ws.onopen = () => {
         backoff = 1000;
@@ -204,6 +242,11 @@ export function RemoteBrowserPage() {
         try {
           msg = JSON.parse(ev.data);
         } catch {
+          return;
+        }
+        if (msg.type === "handoff_ended") {
+          // Effect cleanup closes the socket and prevents reconnecting.
+          setHandoffState((s) => (s === "completed" || s === "cancelled" ? s : "gone"));
           return;
         }
         const focus = parseFocusMessage(msg);
@@ -248,7 +291,7 @@ export function RemoteBrowserPage() {
       wsRef.current = null;
       ws?.close();
     };
-  }, [running, sendViewport, resetZoom]);
+  }, [running, sendViewport, resetZoom, handoffId, handoffState]);
 
   const start = async () => {
     setStarting(true);
@@ -307,6 +350,24 @@ export function RemoteBrowserPage() {
       setLoginError(e instanceof Error ? e.message : "送信に失敗しました");
     } finally {
       setLoginBusy(false);
+    }
+  };
+
+  const answerHandoff = async (outcome: "completed" | "cancelled") => {
+    if (!handoffReq || handoffBusy) return;
+    setHandoffBusy(true);
+    setHandoffError(null);
+    try {
+      await api.respondEscalation(
+        handoffReq.sessionId,
+        handoffReq.escalationId,
+        outcome === "completed" ? "handoff_completed" : "handoff_cancelled",
+      );
+      setHandoffState(outcome);
+    } catch (e) {
+      setHandoffError(e instanceof Error ? e.message : "送信に失敗しました");
+    } finally {
+      setHandoffBusy(false);
     }
   };
 
@@ -619,7 +680,7 @@ export function RemoteBrowserPage() {
           <ArrowLeft className="h-5 w-5" />
         </Link>
         <h1 className="text-sm font-semibold text-gray-800">Remote Browser</h1>
-        {running && (
+        {running && !handoffId && (
           <div
             role="group"
             aria-label="表示モード"
@@ -661,6 +722,51 @@ export function RemoteBrowserPage() {
       {loginUrlParamGiven && !loginReq && (
         <div role="alert" className="px-3 py-2 text-sm bg-red-50 text-red-700 border-b border-red-200">
           ログイン依頼の URL が不正です（http/https のみ対応）。
+        </div>
+      )}
+      {handoffReq && (
+        <div className="px-3 py-2 border-b border-amber-300 bg-amber-50 space-y-2" data-testid="rb-handoff-bar" data-state={handoffState}>
+          {handoffState === "loading" && <div className="text-xs text-gray-500">引き継ぎ依頼を確認中...</div>}
+          {handoffState === "gone" && (
+            <div className="text-sm text-gray-700">この引き継ぎ依頼は既に終了しています</div>
+          )}
+          {handoffState === "pending" && (
+            <>
+              <div className="text-sm text-gray-800 break-words">
+                {handoffMessage && <div className="font-medium">{handoffMessage}</div>}
+                <div className="text-xs text-gray-500">エージェントが操作中のタブです。続きを操作して、終わったら「完了」を押してください</div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => answerHandoff("completed")}
+                  disabled={handoffBusy}
+                  className="flex-1 flex items-center justify-center gap-1 px-3 py-2 text-sm rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-50"
+                >
+                  <Check className="h-4 w-4" />
+                  完了
+                </button>
+                <button
+                  onClick={() => answerHandoff("cancelled")}
+                  disabled={handoffBusy}
+                  className="flex items-center justify-center gap-1 px-3 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 bg-white hover:bg-gray-100 disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" />
+                  キャンセル
+                </button>
+              </div>
+              {handoffError && <p role="alert" className="text-xs text-red-600">{handoffError}</p>}
+            </>
+          )}
+          {(handoffState === "completed" || handoffState === "cancelled") && (
+            <div className="text-sm text-gray-800">
+              {handoffState === "completed" ? "完了を送信しました。エージェントが作業を再開します。" : "キャンセルしました。"}
+            </div>
+          )}
+          {(handoffState === "gone" || handoffState === "completed" || handoffState === "cancelled") && (
+            <Link to={`/sessions/${handoffReq.sessionId}`} className="inline-block text-sm text-blue-600 underline">
+              セッションに戻る
+            </Link>
+          )}
         </div>
       )}
       {loginReq && (
