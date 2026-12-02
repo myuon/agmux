@@ -134,8 +134,10 @@ function formatRetryDuration(ms: number): string {
 // shorter than this multiple of the viewport height (subagent-internal and
 // grouped tool lines can make a raw page render almost nothing).
 const AUTO_FILL_VIEWPORT_RATIO = 1.5;
-// Hard cap on lines loaded by auto-fill (scroll-to-top is not capped).
-const AUTO_FILL_MAX_LINES = 5000;
+// Hard cap on lines loaded by auto-fill (scroll-to-top is not capped). With
+// 50-line pages this bounds auto-fill to about 20 requests; past it the
+// "load older" button remains.
+const AUTO_FILL_MAX_LINES = 1000;
 // Distance from the top (px) at which scrolling up loads the previous page.
 const LOAD_OLDER_SCROLL_THRESHOLD = 200;
 

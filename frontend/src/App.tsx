@@ -3,7 +3,7 @@ import { Outlet, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "./api/client";
 import type { Session } from "./types/session";
 import { NotificationPanel } from "./components/NotificationPanel";
-import { loginRequestPath, loginUrlHost } from "./lib/remoteBrowser";
+import { handoffRequestPath, loginRequestPath, loginUrlHost } from "./lib/remoteBrowser";
 import { secretRequestPath, type SecretRequestInfo } from "./lib/secret";
 import { SessionList } from "./components/SessionList";
 import { useWebSocket } from "./hooks/useWebSocket";
@@ -55,7 +55,7 @@ function useGlobalNotifications() {
       return;
     }
     if (msg.type === "escalation") {
-      const data = msg.data as { id: string; sessionId: string; sessionName: string; message: string; loginUrl?: string; secretRequest?: SecretRequestInfo | null };
+      const data = msg.data as { id: string; sessionId: string; sessionName: string; message: string; loginUrl?: string; handoff?: boolean; secretRequest?: SecretRequestInfo | null };
       if (data.secretRequest) {
         sendNotification(
           "agmux - シークレット入力依頼",
@@ -71,6 +71,15 @@ function useGlobalNotifications() {
           `${data.sessionName}: ${data.message}`,
           data.sessionId,
           loginRequestPath(data.loginUrl, data.id, data.sessionId),
+        );
+        return;
+      }
+      if (data.handoff) {
+        sendNotification(
+          "agmux - ブラウザ引き継ぎ",
+          `${data.sessionName}: ${data.message}`,
+          data.sessionId,
+          handoffRequestPath(data.id, data.sessionId),
         );
         return;
       }

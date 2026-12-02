@@ -47,7 +47,7 @@ func (s *Server) handleRequestSecret(args json.RawMessage) (interface{}, *jsonRP
 	}
 
 	message := fmt.Sprintf("シークレット `%s` の登録を依頼しています: %s", input.Name, input.Description)
-	response, timedOut, err := s.apiEscalateWith(sessionID, message, timeoutSeconds, map[string]string{
+	response, timedOut, err := s.apiEscalateWith(sessionID, message, timeoutSeconds, map[string]any{
 		"secret_name":        input.Name,
 		"secret_description": input.Description,
 	})
