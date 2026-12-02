@@ -6,7 +6,7 @@ import { summarizeAsyncAgentLaunch } from "../../models/asyncAgent";
 import { langFromPath, parseNumberedLines, type CodeLang } from "../../models/codeView";
 import { summarizeScheduleWakeupResult } from "../../models/scheduleWakeup";
 import { isAgentToolName } from "../../models/stream";
-import { stripSubagentHandback } from "../../models/tool";
+import { formatAgentResultTrailers, stripSubagentHandback } from "../../models/tool";
 
 const labelClass = "text-gray-400 text-[10px] uppercase tracking-wide";
 
@@ -160,6 +160,6 @@ export function ToolResultView({ toolName, input, result, isError }: {
   // Agent/Task results and SendMessage results that resume a subagent carry the
   // "[Subagent hand-back]" frame.
   const hasHandback = isAgentToolName(toolName) || toolName === "SendMessage";
-  const text = hasHandback ? stripSubagentHandback(result) : result;
+  const text = hasHandback ? formatAgentResultTrailers(stripSubagentHandback(result)) : result;
   return <pre className={plainOutputClass}>{text.slice(0, 2000)}</pre>;
 }

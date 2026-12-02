@@ -168,3 +168,28 @@ export function stripSubagentHandback(result: string): string {
   const body = report.join("\n").trim();
   return rest ? `${body}\n\n${rest}` : body;
 }
+
+// Both trailers are matched only at the end of the result, so the same text
+// quoted inside the report itself is left alone.
+const USAGE_TRAILER = /\n?<usage>([^<]*)<\/usage>\s*$/;
+const AGENT_ID_TRAILER = /(^|\n)(agentId: \S+) \(use SendMessage with [^\n]*\)\s*$/;
+
+/**
+ * Agent/Task tool_results end with trailers meant for the model:
+ * `agentId: X (use SendMessage with to: 'X', ... to continue this agent)` and
+ * `<usage>subagent_tokens: N\ntool_uses: M\nduration_ms: D</usage>`. This keeps
+ * the agentId and the usage numbers but drops the instruction in parentheses
+ * and the raw `<usage>` tags.
+ */
+export function formatAgentResultTrailers(result: string): string {
+  let body = result;
+  let usage: string | null = null;
+  const u = USAGE_TRAILER.exec(body);
+  if (u) {
+    usage = u[1].trim();
+    body = body.slice(0, u.index);
+  }
+  body = body.replace(AGENT_ID_TRAILER, "$1$2");
+  if (usage === null) return body;
+  return body ? `${body}\n${usage}` : usage;
+}
