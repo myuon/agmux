@@ -678,6 +678,7 @@ function cleanToolResultText(result: string): string {
     stripModifiedOnDiskInstruction,
     stripBlockedSleepHint,
     stripReadSizeLimitHint,
+    rewriteWebFetchSplitNote,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
 }
@@ -921,7 +922,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push((needsBreak ? "\n" : "") + b.text);
             }
           }
-          resultMap.set(block.tool_use_id, rewriteWebFetchSplitNote(cleanToolResultText(texts.join(""))));
+          resultMap.set(block.tool_use_id, cleanToolResultText(texts.join("")));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -929,7 +930,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, rewriteWebFetchSplitNote(cleanToolResultText(c)));
+          resultMap.set(block.tool_use_id, cleanToolResultText(c));
         }
       }
     }
