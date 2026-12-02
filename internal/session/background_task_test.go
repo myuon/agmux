@@ -427,3 +427,26 @@ func TestAnnotateSubagentOwnedTaskLines(t *testing.T) {
 	// Empty set: returns input as-is.
 	assert.Equal(t, lines, AnnotateSubagentOwnedTaskLines(lines, nil))
 }
+
+func TestBackgroundTaskStore_NestedSubagentIsSubagentOwned(t *testing.T) {
+	store := newTestBgStore(t)
+	// A subagent launched by the main agent (spawn_depth 1) is the main agent's task.
+	require.NoError(t, store.ApplyLine("s", []byte(`{"type":"system","subtype":"task_started","task_id":"child","tool_use_id":"toolu_child","task_type":"local_agent","spawn_depth":1,"description":"child"}`)))
+	// A subagent launched by that subagent carries spawn_depth 2 and
+	// parent_task_id but no owned_by_subagent.
+	require.NoError(t, store.ApplyLine("s", []byte(`{"type":"system","subtype":"task_started","task_id":"grandchild","tool_use_id":"toolu_gc","task_type":"local_agent","spawn_depth":2,"parent_task_id":"child","description":"grandchild"}`)))
+
+	tasks, err := store.List("s")
+	require.NoError(t, err)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, "child", tasks[0].TaskID)
+
+	owned, err := store.SubagentOwnedTaskIDs("s")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]struct{}{"grandchild": {}}, owned)
+
+	out := AnnotateSubagentOwnedTaskLines([]string{
+		`{"type":"system","subtype":"task_notification","task_id":"grandchild","status":"completed"}`,
+	}, owned)
+	assert.Equal(t, `{"owned_by_subagent":true,"type":"system","subtype":"task_notification","task_id":"grandchild","status":"completed"}`, out[0])
+}
