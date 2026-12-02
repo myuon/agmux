@@ -368,22 +368,20 @@ func (s *Server) rawArtifact(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
 	h.Set("Content-Security-Policy", artifactCSPFor(a, r.Host))
-	h.Set("Cache-Control", "private, no-store")
-	if len(a.DataFiles) == 0 {
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.Copy(w, f)
-		return
-	}
-	// Artifacts with data files get the agmuxData helper (see
-	// artifact_helper.go). No ETag/Content-Length is sent for raw artifacts,
-	// so nothing else has to reflect the modified body.
 	body, err := io.ReadAll(f)
 	if err != nil {
 		http.Error(w, "failed to read artifact", http.StatusInternalServerError)
 		return
 	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(injectArtifactDataHelper(body, a.ID))
+	// Artifacts with data files get the agmuxData helper (see
+	// artifact_helper.go).
+	if len(a.DataFiles) > 0 {
+		body = injectArtifactDataHelper(body, a.ID)
+	}
+	// Cacheable but always revalidated: the ETag covers the served body and
+	// the CSP (which depends on the data files and Host), so an update is
+	// picked up on the next load while an unchanged artifact costs a 304.
+	writeCachedBody(w, r, weakETag(body, []byte(h.Get("Content-Security-Policy"))), body)
 }
 
 // artifactDataContentType picks the Content-Type from the registered name.
@@ -417,7 +415,7 @@ func (s *Server) artifactData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h := w.Header()
-	h.Set("Cache-Control", "no-store")
+	h.Set("Cache-Control", "no-store") // replaced with no-cache + ETag on success
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Vary", "Origin")
 	if r.Header.Get("Origin") == "null" {
@@ -453,8 +451,7 @@ func (s *Server) artifactData(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("Content-Type", artifactDataContentType(name))
 	h.Set("Content-Length", strconv.Itoa(len(body)))
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(body)
-	}
+	// Read fresh each time and revalidated on every request (no-cache), so
+	// the data never goes stale; an unchanged file is answered with 304.
+	writeCachedBody(w, r, weakETag(body), body)
 }

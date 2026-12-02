@@ -7,7 +7,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { Modal } from "../ui/Modal";
 import type { StreamDisplayItem, AskUserQuestionItem, BackgroundTaskInfo } from "../../models/stream";
-import { isAgentToolName } from "../../models/stream";
+import { isAgentToolName, streamImageSrc } from "../../models/stream";
 import { toolIcon, toolDescription, toolSubDetail, parseTodoInput } from "../../models/tool";
 import { api } from "../../api/client";
 import { ToolInputView, ToolResultView } from "./ToolInputView";
@@ -467,7 +467,8 @@ export function ToolCallView({ item, onAnswer, sessionId, pendingPermission, onP
                 {item.resultImages.map((img, i) => (
                   <img
                     key={i}
-                    src={`data:${img.mediaType};base64,${img.data}`}
+                    src={streamImageSrc(img)}
+                    loading="lazy"
                     alt={`result-${i}`}
                     className="max-w-full max-h-96 rounded border border-gray-200"
                   />

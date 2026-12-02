@@ -262,6 +262,26 @@ func (s *Server) handleMethod(method string, params json.RawMessage) (interface{
 					},
 				},
 				map[string]interface{}{
+					"name":        "request_browser_handoff",
+					"description": "get_logged_in_browser で割り当てた自分のタブを、今の状態のまま（入力途中のフォームなども含めて）ユーザーに引き継ぎ、続きの操作を依頼します。最終確認や本人にしか判断・入力できない操作など、途中からユーザーに任せたいときに使ってください。ユーザーにブラウザ通知が送られ、タップするとリモートブラウザ画面であなたのタブがそのまま開きます（再読み込みや移動はしません）。ユーザーが「完了」または「キャンセル」を押すかタイムアウトするまでブロックします。先に get_logged_in_browser を呼んでタブを使っている必要があります。戻ってきたら同じタブで作業を続け、ページの状態が変わっている可能性があるので必ず snapshot を取り直してください。",
+					"inputSchema": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"session_id": sessionIDProperty,
+							"message": map[string]interface{}{
+								"type":        "string",
+								"description": "ユーザーに表示する依頼内容（例: 「フォームの入力は済んでいます。内容を確認して送信してください」）",
+							},
+							"timeout_seconds": map[string]interface{}{
+								"type":        "integer",
+								"description": "タイムアウト秒数。デフォルト: 600秒（10分）",
+								"default":     600,
+							},
+						},
+						"required": []string{"message"},
+					},
+				},
+				map[string]interface{}{
 					"name":        "request_secret",
 					"description": "API キーなどのシークレットが必要なときに、ユーザーへ登録を依頼します。ユーザーにブラウザ通知が送られ、スマホ等の専用フォームで値（または 1Password 参照）を入力してもらいます。ユーザーが保存・キャンセルするかタイムアウトするまでブロックします。値はあなたには返されず、「NAME を保存しました」とだけ返ります。登録後は `agmux secret exec --env NAME -- <cmd>` で子プロセスの環境変数として利用してください。ユーザーにシークレットの値をチャットや escalate で直接送らせないでください。",
 					"inputSchema": map[string]interface{}{
@@ -499,6 +519,8 @@ func (s *Server) callTool(name string, args json.RawMessage) (interface{}, *json
 		return s.handleGetLoggedInBrowser(args)
 	case "request_browser_login":
 		return s.handleRequestBrowserLogin(args)
+	case "request_browser_handoff":
+		return s.handleRequestBrowserHandoff(args)
 	case "request_secret":
 		return s.handleRequestSecret(args)
 	case "publish_artifact":
@@ -945,16 +967,16 @@ func (s *Server) apiSendNotification(sessionID string, message string) error {
 }
 
 func (s *Server) apiEscalate(sessionID string, message string, timeoutSeconds int, loginURL string) (string, bool, error) {
-	var extra map[string]string
+	var extra map[string]any
 	if loginURL != "" {
-		extra = map[string]string{"login_url": loginURL}
+		extra = map[string]any{"login_url": loginURL}
 	}
 	return s.apiEscalateWith(sessionID, message, timeoutSeconds, extra)
 }
 
-// apiEscalateWith creates an escalation with extra string fields in the body
+// apiEscalateWith creates an escalation with extra fields in the body
 // (login_url, secret_name, ...) and blocks until it is answered.
-func (s *Server) apiEscalateWith(sessionID string, message string, timeoutSeconds int, extra map[string]string) (string, bool, error) {
+func (s *Server) apiEscalateWith(sessionID string, message string, timeoutSeconds int, extra map[string]any) (string, bool, error) {
 	escalationID := uuid.New().String()
 	url := fmt.Sprintf("%s/api/sessions/%s/escalate", s.apiURL, sessionID)
 	payload := map[string]interface{}{
