@@ -1,5 +1,7 @@
 // --- Stream mode types and helpers ---
 
+import { stripBlockedSleepHint } from "./blockedSleepHint";
+
 export interface StreamEntry {
   type: string;
   parent_tool_use_id?: string | null;
@@ -666,7 +668,7 @@ export function stripSystemReminderTag(result: string): string {
 // Each step only touches a known exact tag or sentence at the start/end.
 function cleanToolResultText(result: string): string {
   const unwrapped = stripToolUseErrorTag(stripPersistedOutputTag(stripSystemReminderTag(result)));
-  return stripModifiedOnDiskInstruction(rewriteWebFetchNotice(rewriteWebFetchNote(stripStaleReadHint(stripFileStateNote(stripWebSearchReminder(stripFetchedWebContentTag(unwrapped)))))));
+  return stripBlockedSleepHint(stripModifiedOnDiskInstruction(rewriteWebFetchNotice(rewriteWebFetchNote(stripStaleReadHint(stripFileStateNote(stripWebSearchReminder(stripFetchedWebContentTag(unwrapped))))))));
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
