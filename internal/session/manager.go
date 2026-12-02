@@ -2274,12 +2274,12 @@ func (m *Manager) UpdateStatus(id string, status Status) error {
 	return err
 }
 
-// markWorkingIfIdle sets the session to working only when it is idle, and
-// reports whether it changed. Other statuses (waiting_input, paused, archived
-// ...) are left as they are.
-func (m *Manager) markWorkingIfIdle(id string) (bool, error) {
+// transitionStatus moves the session from `from` to `to` only when its current
+// status is `from`, and reports whether it changed. Other statuses are left as
+// they are.
+func (m *Manager) transitionStatus(id string, from, to Status) (bool, error) {
 	res, err := m.db.Exec("UPDATE sessions SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
-		string(StatusWorking), time.Now(), id, string(StatusIdle))
+		string(to), time.Now(), id, string(from))
 	if err != nil {
 		return false, err
 	}
@@ -2287,8 +2287,21 @@ func (m *Manager) markWorkingIfIdle(id string) (bool, error) {
 	if n == 0 {
 		return false, nil
 	}
-	m.fireStatusChange(id, StatusWorking, "")
+	m.fireStatusChange(id, to, "")
 	return true, nil
+}
+
+// markWorkingIfIdle sets the session to working only when it is idle, and
+// reports whether it changed. Other statuses (waiting_input, paused, archived
+// ...) are left as they are.
+func (m *Manager) markWorkingIfIdle(id string) (bool, error) {
+	return m.transitionStatus(id, StatusIdle, StatusWorking)
+}
+
+// MarkWorkingIfWaitingInput sets the session to working only when it is
+// waiting_input, and reports whether it changed.
+func (m *Manager) MarkWorkingIfWaitingInput(id string) (bool, error) {
+	return m.transitionStatus(id, StatusWaitingInput, StatusWorking)
 }
 
 // UpdateStatusWithError updates the session status and records the last error message.

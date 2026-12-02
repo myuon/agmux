@@ -1194,6 +1194,7 @@ func (s *Server) createEscalation(w http.ResponseWriter, r *http.Request) {
 		})
 	case <-r.Context().Done():
 		s.escalations.Cleanup(req.ID)
+		s.handleWaitCancelled(sessionID, req.ID, "escalation_cancelled")
 		writeError(w, http.StatusGatewayTimeout, "request cancelled")
 	}
 }
@@ -1362,6 +1363,7 @@ func (s *Server) createPermission(w http.ResponseWriter, r *http.Request) {
 		})
 	case <-r.Context().Done():
 		s.permissions.Cleanup(req.ID)
+		s.handleWaitCancelled(sessionID, req.ID, "permission_cancelled")
 		writeError(w, http.StatusGatewayTimeout, "request cancelled")
 	}
 }
@@ -2722,4 +2724,23 @@ func (s *Server) listBackgroundTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"tasks": tasks})
+}
+
+// handleWaitCancelled is called when the client waiting on an escalation or
+// permission prompt went away. It returns the session to working when nothing
+// else is pending (and it is still waiting_input), and tells the UI to close
+// the dialog.
+func (s *Server) handleWaitCancelled(sessionID, id, msgType string) {
+	if s.escalations.GetBySession(sessionID) == nil && s.permissions.GetBySession(sessionID) == nil {
+		if _, err := s.sessions.MarkWorkingIfWaitingInput(sessionID); err != nil {
+			slog.Error("failed to reset session status after cancelled wait", "type", msgType, "error", err)
+		}
+	}
+	s.hub.Broadcast(Message{
+		Type: msgType,
+		Data: map[string]interface{}{
+			"id":        id,
+			"sessionId": sessionID,
+		},
+	})
 }
