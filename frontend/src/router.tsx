@@ -34,7 +34,6 @@ async function sessionPageLoader(id: string) {
   const session = await api.getSession(id);
   // Return promises without awaiting – React Router v7 automatically defers them
   const streamOutput = api.getStreamOutput(id);
-  const diff = api.getDiff(id).catch(() => ({ files: [] as never[] }));
   const providerVersion = (session.provider === "codex" ? api.getCodexVersion : api.getClaudeVersion)()
     .then((r) => r.version)
     .catch(() => null);
@@ -42,7 +41,7 @@ async function sessionPageLoader(id: string) {
     console.error("Failed to fetch prompt templates:", err);
     return [];
   });
-  return { session, streamOutput, diff, providerVersion, promptTemplates };
+  return { session, streamOutput, providerVersion, promptTemplates };
 }
 
 export const router = createBrowserRouter([
