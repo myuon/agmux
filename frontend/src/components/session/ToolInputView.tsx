@@ -145,6 +145,9 @@ export function ToolResultView({ toolName, input, result, isError }: {
   }
   const asyncSummary = isAgentToolName(toolName) ? summarizeAsyncAgentLaunch(result) : null;
   if (asyncSummary) return <pre className={plainOutputClass}>{asyncSummary}</pre>;
-  const text = isAgentToolName(toolName) ? stripSubagentHandback(result) : result;
+  // Agent/Task results and SendMessage results that resume a subagent carry the
+  // "[Subagent hand-back]" frame.
+  const hasHandback = isAgentToolName(toolName) || toolName === "SendMessage";
+  const text = hasHandback ? stripSubagentHandback(result) : result;
   return <pre className={plainOutputClass}>{text.slice(0, 2000)}</pre>;
 }

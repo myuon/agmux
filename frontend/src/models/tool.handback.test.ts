@@ -43,4 +43,16 @@ describe("stripSubagentHandback", () => {
     const plain = "  indented output\nno frame here";
     expect(stripSubagentHandback(plain)).toBe(plain);
   });
+
+  it("strips the SendMessage JSON and harness note before the frame", () => {
+    const input = [
+      '{"success":true,"message":"Resumed agent. Its final report follows this JSON, framed by the harness."}',
+      "  [Harness note, not part of the agent's report: WebFetch saved no files during this run.]",
+      PREAMBLE,
+      "  **Pages read:** a, b",
+      "  ",
+      "  - item",
+    ].join("\n");
+    expect(stripSubagentHandback(input)).toBe("**Pages read:** a, b\n\n- item");
+  });
 });
