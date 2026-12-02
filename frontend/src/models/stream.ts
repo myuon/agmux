@@ -19,7 +19,37 @@ export interface StreamContentBlock {
   content?: unknown;
   thinking?: string;
   is_error?: boolean;
-  source?: { type: string; media_type: string; data: string };
+  source?: StreamImageSource;
+}
+
+// source of an image block. The server's stream APIs replace the inline base64
+// payload ({type:"base64", data}) with a URL ({type:"agmux_ref", url}) that
+// serves the decoded bytes; fixtures and older servers still send base64.
+export interface StreamImageSource {
+  type: string;
+  media_type?: string;
+  data?: string;
+  url?: string;
+}
+
+// An image to render: either inline base64 (data) or a URL to fetch (url).
+export interface StreamImage {
+  mediaType: string;
+  data: string;
+  url?: string;
+}
+
+export function streamImageFromSource(source: StreamImageSource): StreamImage {
+  const mediaType = source.media_type ?? "";
+  if (source.type === "agmux_ref" && source.url) {
+    return { mediaType, data: "", url: source.url };
+  }
+  return { mediaType, data: source.data ?? "" };
+}
+
+// The <img src> for a stream image.
+export function streamImageSrc(img: StreamImage): string {
+  return img.url ?? `data:${img.mediaType};base64,${img.data}`;
 }
 
 // stream_event from --include-partial-messages (real-time deltas via WebSocket only)
@@ -51,8 +81,8 @@ export interface AskUserQuestionItem {
 // A display item for the merged stream view
 export type StreamDisplayItem =
   | { kind: "text"; text: string }
-  | { kind: "image"; mediaType: string; data: string }
-  | { kind: "tool_call"; name: string; input: unknown; result?: string; resultImages?: Array<{ mediaType: string; data: string }>; toolUseId?: string; running?: boolean; isError?: boolean; backgroundTask?: BackgroundTaskInfo }
+  | ({ kind: "image" } & StreamImage)
+  | { kind: "tool_call"; name: string; input: unknown; result?: string; resultImages?: StreamImage[]; toolUseId?: string; running?: boolean; isError?: boolean; backgroundTask?: BackgroundTaskInfo }
   // narration: the CLI listed this block in narration_block_indexes — a server
   // summary of the prose between tool calls, not the model's own reasoning.
   | { kind: "thinking"; text: string; narration?: boolean }
@@ -505,6 +535,19 @@ function isProviderCoLocatedTools(provider?: string): boolean {
   return provider === "codex" || provider === "cursor";
 }
 
+// Claude Code wraps some tool errors in <tool_use_error>…</tool_use_error>
+// (e.g. "No such tool available", blocked commands). Show only the inner text.
+export function stripToolUseErrorTag(result: string): string {
+  const m = result.match(/^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/);
+  return m ? m[1] : result;
+}
+
+// Remove model-facing wrappers and notes from a tool_result before display.
+// Each step only touches a known exact tag or sentence at the start/end.
+function cleanToolResultText(result: string): string {
+  return stripToolUseErrorTag(stripPersistedOutputTag(result));
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -634,7 +677,7 @@ export function stripPersistedOutputTag(text: string): string {
 export function mergeStreamEntries(entries: StreamEntry[], partialText?: string, provider?: string, rootParentToolUseId: string | null = null): DisplayGroup[] {
   // First pass: collect all tool_results keyed by tool_use_id, and track Skill tool IDs
   const resultMap = new Map<string, string>();
-  const resultImageMap = new Map<string, Array<{ mediaType: string; data: string }>>();
+  const resultImageMap = new Map<string, StreamImage[]>();
   const errorResultIds = new Set<string>();
   const skillToolIds = new Set<string>();
   const toolSearchToolIds = new Set<string>();
@@ -673,10 +716,10 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
         if (block.is_error === true) errorResultIds.add(block.tool_use_id);
         if (Array.isArray(block.content)) {
           const texts: string[] = [];
-          const images: Array<{ mediaType: string; data: string }> = [];
-          for (const b of block.content as Array<{ type?: string; text?: string; tool_name?: string; source?: { media_type?: string; data: string } }>) {
+          const images: StreamImage[] = [];
+          for (const b of block.content as Array<{ type?: string; text?: string; tool_name?: string; source?: StreamImageSource }>) {
             if (b.type === "image" && b.source) {
-              images.push({ mediaType: b.source.media_type ?? "", data: b.source.data });
+              images.push(streamImageFromSource(b.source));
             } else if (b.type === "tool_reference" && b.tool_name) {
               // ToolSearch results: one block per loaded tool, no text.
               texts.push((texts.length > 0 ? "\n" : "") + b.tool_name);
@@ -688,7 +731,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripPersistedOutputTag(texts.join("")));
+          resultMap.set(block.tool_use_id, cleanToolResultText(texts.join("")));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -696,7 +739,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripPersistedOutputTag(c));
+          resultMap.set(block.tool_use_id, cleanToolResultText(c));
         }
       }
     }
@@ -841,6 +884,10 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
       const raw = entry as unknown as Record<string, unknown>;
       const isError = (raw.is_error as boolean) === true;
       const resultText = typeof raw.result === "string" ? raw.result : "";
+      // resume 時の stale な task-notification 起点で出る、何も実行していない空 result は表示しない
+      if (!isError && raw.num_turns === 0 && resultText.trim() === "") {
+        continue;
+      }
       const item: StreamDisplayItem = {
         kind: "result",
         isError,
@@ -854,17 +901,32 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           ? (raw.errors as unknown[]).filter((e): e is string => typeof e === "string" && e !== "")
           : undefined,
       };
-      // For error results: suppress the immediately preceding assistant group if its
-      // text content matches the error message (Claude echoes the error as an assistant message)
+      // For error results: Claude echoes the error as an assistant text message.
+      // Remove only the echoed text item(s) from the preceding assistant group, keeping
+      // tool_use / thinking items that share the group (tool_result-only user rows
+      // don't split assistant groups). Drop the group only if it becomes empty.
       if (isError && resultText) {
         const last = groups[groups.length - 1];
         if (last && last.role === "assistant") {
-          const lastTexts = last.items
-            .filter((i): i is Extract<StreamDisplayItem, { kind: "text" }> => i.kind === "text")
-            .map(i => i.text)
-            .join("");
-          if (lastTexts === resultText) {
-            groups.pop();
+          const lastItem = last.items[last.items.length - 1];
+          let remaining: StreamDisplayItem[] | undefined;
+          if (lastItem && lastItem.kind === "text" && lastItem.text === resultText) {
+            remaining = last.items.slice(0, -1);
+          } else {
+            const lastTexts = last.items
+              .filter((i): i is Extract<StreamDisplayItem, { kind: "text" }> => i.kind === "text")
+              .map(i => i.text)
+              .join("");
+            if (lastTexts === resultText) {
+              remaining = last.items.filter(i => i.kind !== "text");
+            }
+          }
+          if (remaining) {
+            if (remaining.length === 0) {
+              groups.pop();
+            } else {
+              groups[groups.length - 1] = { ...last, items: remaining };
+            }
           }
         }
       }
@@ -921,7 +983,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           }
 
           let result: string | undefined;
-          let resultImages: Array<{ mediaType: string; data: string }> | undefined;
+          let resultImages: StreamImage[] | undefined;
 
           if (isProviderCoLocatedTools(provider)) {
             // Codex/Cursor: tool_result is in the same assistant content array, directly after tool_use
@@ -1037,7 +1099,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
         const sysItems: StreamDisplayItem[] = texts.map(parseSyntheticUserText);
         for (const b of blocks) {
           if (b.type === "image" && b.source) {
-            sysItems.push({ kind: "image", mediaType: b.source.media_type, data: b.source.data });
+            sysItems.push({ kind: "image", ...streamImageFromSource(b.source) });
           }
         }
         if (sysItems.length > 0) {
@@ -1059,7 +1121,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           }
           items.push(parseBashExecText(b.text) ?? { kind: "text", text: b.text });
         } else if (b.type === "image" && b.source) {
-          items.push({ kind: "image", mediaType: b.source.media_type, data: b.source.data });
+          items.push({ kind: "image", ...streamImageFromSource(b.source) });
         }
       }
       // user entries with content as plain string

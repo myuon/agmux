@@ -12,6 +12,9 @@ import {
   zoomedRect,
   isSecureInput,
   loginRequestPath,
+  handoffRequestPath,
+  parseHandoffRequestParams,
+  remoteBrowserWsPath,
   mobileViewportHeight,
   loginUrlHost,
   mapClientToPage,
@@ -225,5 +228,32 @@ describe("zoom helpers", () => {
     expect(screenDeltaToPage(30, 0, rect, 1600, 800, 800, 400).x).toBeCloseTo(
       screenDeltaToPage(30, 0, areaRect, 1600, 800, 800, 400).x / 3,
     );
+  });
+});
+
+describe("browser handoff helpers", () => {
+  it("round-trips escalation and session ids", () => {
+    const path = handoffRequestPath("esc-1", "sess-2");
+    expect(path.startsWith("/remote-browser?")).toBe(true);
+    expect(parseHandoffRequestParams(path.slice(path.indexOf("?")))).toEqual({ escalationId: "esc-1", sessionId: "sess-2" });
+  });
+  it("returns null when params are missing or empty", () => {
+    expect(parseHandoffRequestParams("")).toBeNull();
+    expect(parseHandoffRequestParams("?handoff=a")).toBeNull();
+    expect(parseHandoffRequestParams("?session=b")).toBeNull();
+    expect(parseHandoffRequestParams("?handoff=&session=b")).toBeNull();
+    expect(parseHandoffRequestParams("?handoff=a&session=")).toBeNull();
+  });
+  it("encodes odd characters", () => {
+    const path = handoffRequestPath("a&b=c d", "x/y?z#");
+    expect(path).not.toContain(" ");
+    expect(path).not.toContain("#");
+    expect(parseHandoffRequestParams(path.slice(path.indexOf("?")))).toEqual({ escalationId: "a&b=c d", sessionId: "x/y?z#" });
+  });
+  it("builds the ws path with and without handoff", () => {
+    expect(remoteBrowserWsPath()).toBe("/api/remote-browser/ws");
+    expect(remoteBrowserWsPath(null)).toBe("/api/remote-browser/ws");
+    expect(remoteBrowserWsPath("")).toBe("/api/remote-browser/ws");
+    expect(remoteBrowserWsPath("e 1&x")).toBe("/api/remote-browser/ws?handoff=e+1%26x");
   });
 });

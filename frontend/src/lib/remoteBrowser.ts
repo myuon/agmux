@@ -110,6 +110,33 @@ export function loginRequestPath(url: string, escalationId: string, sessionId: s
   return `/remote-browser?${q.toString()}`;
 }
 
+/** Values the agent's browser-handoff request passes to the remote browser page. */
+export interface HandoffRequestParams {
+  escalationId: string;
+  sessionId: string;
+}
+
+/** Parses `?handoff=<escalationId>&session=<sessionId>`; null if either is missing. */
+export function parseHandoffRequestParams(search: string): HandoffRequestParams | null {
+  const p = new URLSearchParams(search);
+  const escalationId = p.get("handoff")?.trim() ?? "";
+  const sessionId = p.get("session")?.trim() ?? "";
+  if (!escalationId || !sessionId) return null;
+  return { escalationId, sessionId };
+}
+
+/** Path the notification / banner opens for a browser-handoff request. */
+export function handoffRequestPath(escalationId: string, sessionId: string): string {
+  const q = new URLSearchParams({ handoff: escalationId, session: sessionId });
+  return `/remote-browser?${q.toString()}`;
+}
+
+/** WebSocket path of the remote browser screencast (handoff attaches to the agent's tab). */
+export function remoteBrowserWsPath(handoffId?: string | null): string {
+  if (!handoffId) return "/api/remote-browser/ws";
+  return `/api/remote-browser/ws?${new URLSearchParams({ handoff: handoffId }).toString()}`;
+}
+
 /** Add a scheme to what the user typed in the URL bar. */
 export function normalizeUrl(input: string): string {
   const v = input.trim();

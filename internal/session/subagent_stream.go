@@ -26,11 +26,21 @@ func isAgentToolName(name string) bool {
 // picked up in a single pass.
 func FilterSubagentLines(lines []string, parentToolUseID string) []string {
 	result := []string{}
+	for _, i := range FilterSubagentLineIndexes(lines, parentToolUseID) {
+		result = append(result, lines[i])
+	}
+	return result
+}
+
+// FilterSubagentLineIndexes is FilterSubagentLines, but returns the indexes
+// of the matching lines in lines instead of the lines themselves.
+func FilterSubagentLineIndexes(lines []string, parentToolUseID string) []int {
+	result := []int{}
 	if parentToolUseID == "" {
 		return result
 	}
 	ids := map[string]bool{parentToolUseID: true}
-	for _, line := range lines {
+	for i, line := range lines {
 		var l subagentLine
 		if err := json.Unmarshal([]byte(line), &l); err != nil {
 			continue
@@ -38,7 +48,7 @@ func FilterSubagentLines(lines []string, parentToolUseID string) []string {
 		if l.ParentToolUseID == nil || !ids[*l.ParentToolUseID] {
 			continue
 		}
-		result = append(result, line)
+		result = append(result, i)
 		if l.Type != "assistant" || l.Message == nil {
 			continue
 		}
