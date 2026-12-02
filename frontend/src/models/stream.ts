@@ -656,7 +656,7 @@ export function stripSystemReminderTag(result: string): string {
 // Each step only touches a known exact tag or sentence at the start/end.
 function cleanToolResultText(result: string): string {
   const unwrapped = stripToolUseErrorTag(stripPersistedOutputTag(stripSystemReminderTag(result)));
-  return rewriteWebFetchNotice(rewriteWebFetchNote(stripStaleReadHint(stripFileStateNote(stripWebSearchReminder(stripFetchedWebContentTag(unwrapped))))));
+  return stripModifiedOnDiskInstruction(rewriteWebFetchNotice(rewriteWebFetchNote(stripStaleReadHint(stripFileStateNote(stripWebSearchReminder(stripFetchedWebContentTag(unwrapped)))))));
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
@@ -679,6 +679,15 @@ export function rewriteWebFetchNotice(result: string): string {
     return `リダイレクトのため取得していません（${redirect[3].trim()}）\n元の URL: ${redirect[1].trim()}\nリダイレクト先: ${redirect[2].trim()}`;
   }
   return result;
+}
+
+// Claude Code appends a model-facing instruction to the Edit result when the file
+// changed on disk since it was read. Keep the fact, drop the instruction (end of text only).
+export function stripModifiedOnDiskInstruction(result: string): string {
+  return result.replace(
+    / — the edit applied cleanly, but the file contains other changes not in your context\. Read it before edits that depend on surrounding content\.\)\s*$/,
+    ")",
+  );
 }
 
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id

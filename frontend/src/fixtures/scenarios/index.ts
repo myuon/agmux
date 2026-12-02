@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
 import { monitorLines } from "./monitor";
 import { scheduleWakeupLines } from "./scheduleWakeup";
@@ -274,6 +275,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "WebFetch Notice",
     description: "WebFetch の本文未取得（HTTP 404）とリダイレクト検出の結果（モデル向け指示を除いて表示）",
     lines: webFetchNoticeLines,
+  },
+  {
+    id: "modified-on-disk-note",
+    type: "stream",
+    label: "Modified On Disk Note",
+    description: "Edit 結果末尾の「modified on disk」注記からモデル向けの指示を除いて表示",
+    lines: modifiedOnDiskNoteLines,
   },
   {
     id: "send-error",
