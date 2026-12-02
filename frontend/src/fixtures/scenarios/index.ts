@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { webFetchSplitNoteLines } from "./webFetchSplitNote";
 import { readSizeLimitLines } from "./readSizeLimit";
 import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
 import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
@@ -298,6 +299,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Read size limit",
     description: "Read のサイズ超過エラー（モデル向けの指示を除いて表示）",
     lines: readSizeLimitLines,
+  },
+  {
+    id: "web-fetch-split-note",
+    type: "stream",
+    label: "WebFetch Split Note",
+    description: "WebFetch 結果途中の「原文はここまで」注記を短い表示に置き換える",
+    lines: webFetchSplitNoteLines,
   },
   {
     id: "send-error",

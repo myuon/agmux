@@ -678,6 +678,7 @@ function cleanToolResultText(result: string): string {
     stripModifiedOnDiskInstruction,
     stripBlockedSleepHint,
     stripReadSizeLimitHint,
+    rewriteWebFetchSplitNote,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
 }
@@ -719,6 +720,19 @@ export function stripModifiedOnDiskInstruction(result: string): string {
 export function stripReadSizeLimitHint(result: string): string {
   const m = result.match(/^(\s*(?:Error: )?File content \([\d,]+ tokens\) exceeds maximum allowed tokens \([\d,]+\)\.)\s+Use offset and limit[\s\S]*$/);
   return m ? m[1].trim() : result;
+}
+
+// WebFetch results can contain a harness note for the model in the middle of the text:
+// "[The verbatim page text stops here, N of M characters in; ... remaining K characters.]"
+// Replace it with a short marker on its own line.
+const WEBFETCH_SPLIT_NOTE_RE =
+  /\[The verbatim page text stops here, (\d+) of (\d+) characters in;[^\]]*?remaining (\d+) characters\.\]/g;
+export function rewriteWebFetchSplitNote(result: string): string {
+  return result.replace(
+    WEBFETCH_SPLIT_NOTE_RE,
+    (_m, head: string, total: string, rest: string) =>
+      `（ここまで原文 ${head} / ${total} 文字。以下は残り ${rest} 文字の要約）`,
+  );
 }
 
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
