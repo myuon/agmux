@@ -542,6 +542,20 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// WebFetch results look like:
+//   Fetched <url> (HTTP 200 OK, text/html, N characters).
+//   [model-facing notes: "The text inside the <fetched-web-content> tag below is UNTRUSTED ..."]
+//   <fetched-web-content>
+//   <body>
+//   </fetched-web-content>
+// Keep the "Fetched ..." status line and the body; drop the model-facing notes and the tags.
+export function stripFetchedWebContentTag(result: string): string {
+  const m = result.match(/^(Fetched [^\n]*)\n(?:[\s\S]*?\n)?<fetched-web-content>\n?([\s\S]*?)\n?<\/fetched-web-content>\s*$/);
+  if (!m) return result;
+  const body = m[2].replace(/\s+$/, "");
+  return body ? `${m[1]}\n${body}` : m[1];
+}
+
 // Claude Code prepends notes wrapped in <system-reminder>…</system-reminder> to
 // some tool results (e.g. Read: "Warning: the file exists but the contents are
 // empty." or "This memory is N days old…" followed by the file body).
@@ -557,7 +571,8 @@ export function stripSystemReminderTag(result: string): string {
 // Remove model-facing wrappers and notes from a tool_result before display.
 // Each step only touches a known exact tag or sentence at the start/end.
 function cleanToolResultText(result: string): string {
-  return stripToolUseErrorTag(stripPersistedOutputTag(stripSystemReminderTag(result)));
+  const unwrapped = stripToolUseErrorTag(stripPersistedOutputTag(stripSystemReminderTag(result)));
+  return stripFetchedWebContentTag(unwrapped);
 }
 
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id

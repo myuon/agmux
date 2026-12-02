@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { fetchedWebContentLines } from "./fetchedWebContent";
 import { systemReminderLines } from "./systemReminder";
 import { peerMessageLines } from "./peerMessage";
 import { persistedOutputLines } from "./persistedOutput";
@@ -202,6 +203,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "System Reminder",
     description: "<system-reminder> の注記付きツール結果（タグを除いて表示）",
     lines: systemReminderLines,
+  },
+  {
+    id: "fetched-web-content",
+    type: "stream",
+    label: "WebFetch Result",
+    description: "<fetched-web-content> で包まれた WebFetch の結果（前置き文とタグを除いて表示）",
+    lines: fetchedWebContentLines,
   },
   {
     id: "send-error",
