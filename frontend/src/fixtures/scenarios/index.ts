@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { nonUtf8ReadLines } from "./nonUtf8Read";
 import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
 import { fileStateNoteLines } from "./fileStateNote";
@@ -207,6 +208,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "System Reminder",
     description: "<system-reminder> の注記付きツール結果（タグを除いて表示）",
     lines: systemReminderLines,
+  },
+  {
+    id: "non-utf8-read",
+    type: "stream",
+    label: "Non UTF-8 Read",
+    description: "UTF-8 でないファイルの Read 結果（モデル向けの注記を短い表示に置き換え）",
+    lines: nonUtf8ReadLines,
   },
   {
     id: "fetched-web-content",
