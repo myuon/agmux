@@ -58,3 +58,27 @@ describe("tool_result content blocks", () => {
     expect(item).toMatchObject({ result: "PDF file read: /x.pdf (1.5MB)\n[document: application/pdf]" });
   });
 });
+
+describe("tool_result consecutive text blocks", () => {
+  const run = (blocks: unknown[]) =>
+    findToolCall([
+      { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_3", name: "Agent", input: { prompt: "x" } }] }, parent_tool_use_id: null },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_3", content: blocks }] }, parent_tool_use_id: null },
+    ]);
+
+  it("puts a line break between text blocks that do not end with one", () => {
+    const item = run([
+      { type: "text", text: "Did not commit, per instructions." },
+      { type: "text", text: "agentId: a73c (use SendMessage to continue)" },
+    ]);
+    expect(item).toMatchObject({ result: "Did not commit, per instructions.\nagentId: a73c (use SendMessage to continue)" });
+  });
+
+  it("does not add an extra line break when one is already there", () => {
+    const item = run([
+      { type: "text", text: "report\n" },
+      { type: "text", text: "agentId: a73c" },
+    ]);
+    expect(item).toMatchObject({ result: "report\nagentId: a73c" });
+  });
+});

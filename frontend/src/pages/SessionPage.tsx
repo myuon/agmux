@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate, useLoaderData, Await, Link } from "react-router-dom";
-import { loginRequestPath, loginUrlHost } from "../lib/remoteBrowser";
+import { handoffRequestPath, loginRequestPath, loginUrlHost } from "../lib/remoteBrowser";
 import { SECRET_RESPONSE_CANCELLED, secretRequestPath, type SecretRequestInfo } from "../lib/secret";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -56,13 +56,13 @@ function dtoToActiveTask(dto: BackgroundTaskDTO): ActiveTask {
 
 type DeferredData = {
   streamOutput: { lines: unknown[]; total: number; start?: number };
-  diff: { files: DiffFile[] };
   providerVersion: string | null;
   promptTemplates: PromptTemplate[];
 };
 
-// Page size for loading older history (scroll-to-top / auto-fill).
-const HISTORY_PAGE_SIZE = 300;
+// Page size for loading older history (scroll-to-top / auto-fill). Same as the
+// initial load: on mobile data every extra line costs.
+const HISTORY_PAGE_SIZE = 50;
 // If a catch-up fetch returns more lines than this, reload the tail instead of
 // appending a huge gap.
 const CATCHUP_MAX_LINES = 500;
@@ -280,7 +280,6 @@ export function SessionPage() {
   const loaderData = useLoaderData<{
     session: Session;
     streamOutput: Promise<DeferredData["streamOutput"]>;
-    diff: Promise<DeferredData["diff"]>;
     providerVersion: Promise<string | null>;
     promptTemplates: Promise<PromptTemplate[]>;
   }>();
@@ -289,10 +288,10 @@ export function SessionPage() {
 
   const deferredPromise = useMemo(
     () =>
-      Promise.all([loaderData.streamOutput, loaderData.diff, loaderData.providerVersion, loaderData.promptTemplates]).then(
-        ([streamOutput, diff, providerVersion, promptTemplates]) => ({ streamOutput, diff, providerVersion, promptTemplates })
+      Promise.all([loaderData.streamOutput, loaderData.providerVersion, loaderData.promptTemplates]).then(
+        ([streamOutput, providerVersion, promptTemplates]) => ({ streamOutput, providerVersion, promptTemplates })
       ),
-    [loaderData.streamOutput, loaderData.diff, loaderData.providerVersion, loaderData.promptTemplates]
+    [loaderData.streamOutput, loaderData.providerVersion, loaderData.promptTemplates]
   );
 
   return (
@@ -327,7 +326,9 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
   // keyed by parent_tool_use_id (the id of the tool_use actually running)
   const [toolProgress, setToolProgress] = useState<Record<string, number>>({});
   const [contextUsage, setContextUsage] = useState<{ contextTokens: number; contextWindow: number } | null>(null);
-  const [diffFiles, setDiffFiles] = useState<DiffFile[]>(deferred.diff.files);
+  // Changed-file summary (path + status, no diff text) for the header badge.
+  // The full diff is fetched by DiffDropdown only while its modal is open.
+  const [diffFiles, setDiffFiles] = useState<DiffFile[]>([]);
 
 
   const [pendingImages, setPendingImages] = useState<{ data: string; mediaType: string; preview: string }[]>([]);
@@ -341,6 +342,7 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
   const [escalationTimedOut, setEscalationTimedOut] = useState(false);
   const [escalationTimeoutSeconds, setEscalationTimeoutSeconds] = useState(300);
   const [escalationLoginUrl, setEscalationLoginUrl] = useState<string | null>(null);
+  const [escalationHandoff, setEscalationHandoff] = useState(false);
   const [escalationSecretRequest, setEscalationSecretRequest] = useState<SecretRequestInfo | null>(null);
   const [pendingPermission, setPendingPermission] = useState<{ id: string; toolName: string; input: unknown; timedOut?: boolean; timeoutSeconds?: number } | null>(null);
   const [reconnectToast, setReconnectToast] = useState(false);
@@ -575,10 +577,11 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
   // Listen for WebSocket messages (escalation + stream updates)
   const handleWsMessage = useCallback((msg: { type: string; data: unknown }) => {
     if (msg.type === "escalation") {
-      const data = msg.data as { id: string; sessionId: string; message?: string; timeoutSeconds?: number; loginUrl?: string; secretRequest?: SecretRequestInfo | null };
+      const data = msg.data as { id: string; sessionId: string; message?: string; timeoutSeconds?: number; loginUrl?: string; handoff?: boolean; secretRequest?: SecretRequestInfo | null };
       if (data.sessionId === sessionId) {
         setPendingEscalationId(data.id);
         setEscalationLoginUrl(data.loginUrl || null);
+        setEscalationHandoff(data.handoff === true);
         setEscalationSecretRequest(data.secretRequest ?? null);
         setEscalationMessage(data.message ?? null);
         setEscalationTimedOut(false);
@@ -663,16 +666,23 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
   const { connectionState } = useWebSocket(handleWsMessage);
   useStreamSubscription(useMemo(() => (sessionId ? [sessionId] : []), [sessionId]));
 
-  // After a real disconnect or a hidden-tab pause, resync session/diff. The
-  // stream itself catches up when the server acks the re-subscription.
+  // After a real disconnect or a hidden-tab pause, resync the session. The
+  // stream itself catches up when the server acks the re-subscription. The
+  // diff summary is refreshed only after a real disconnect: on resume from a
+  // hidden tab the visible-interval poll below already refreshes it.
   const needsSyncRef = useRef(false);
+  const needsDiffSyncRef = useRef(false);
   const sawDisconnectRef = useRef(false);
   useEffect(() => {
     if (connectionState === "disconnected" || connectionState === "paused") needsSyncRef.current = true;
+    if (connectionState === "disconnected") needsDiffSyncRef.current = true;
     if (connectionState === "connected" && needsSyncRef.current && sessionId) {
       needsSyncRef.current = false;
       api.getSession(sessionId).then(setSession).catch(() => {});
-      api.getDiff(sessionId).then((r) => setDiffFiles(r.files)).catch(() => {});
+      if (needsDiffSyncRef.current) {
+        needsDiffSyncRef.current = false;
+        api.getDiffSummary(sessionId).then((r) => setDiffFiles(r.files ?? [])).catch(() => {});
+      }
     }
   }, [connectionState, sessionId]);
 
@@ -735,6 +745,7 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
       if (r.escalation) {
         setPendingEscalationId(r.escalation.id);
         setEscalationLoginUrl(r.escalation.loginUrl || null);
+        setEscalationHandoff(r.escalation.handoff === true);
         setEscalationSecretRequest(r.escalation.secretRequest ?? null);
         setEscalationMessage(r.escalation.message ?? null);
         setEscalationTimedOut(r.escalation.timedOut ?? false);
@@ -749,14 +760,20 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
 
   }, [sessionId, initialSession.name, deferred.streamOutput.total]);
 
+  // Initial diff summary (not in the route loader so it doesn't delay render).
+  useEffect(() => {
+    if (!sessionId) return;
+    api.getDiffSummary(sessionId).then((r) => setDiffFiles(r.files ?? [])).catch(() => {});
+  }, [sessionId]);
+
   // Polling as fallback (stream updates are primarily via WebSocket).
-  // Paused while the tab is hidden.
+  // Paused while the tab is hidden. Only the cheap diff summary is polled.
   useVisibleInterval(() => {
     if (!sessionId) return;
     api.getSession(sessionId).then((s) => {
       setSession(s);
     }).catch(() => {});
-    api.getDiff(sessionId).then((r) => setDiffFiles(r.files)).catch(() => {});
+    api.getDiffSummary(sessionId).then((r) => setDiffFiles(r.files ?? [])).catch(() => {});
   }, 10000);
 
   const handleSend = async (e: React.FormEvent) => {
@@ -1366,7 +1383,7 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
           {session.pullRequests && session.pullRequests.map((pr) => (
             <PullRequestBadge key={pr.number} number={pr.number} state={pr.state} url={pr.url} />
           ))}
-          <DiffDropdown files={diffFiles} />
+          <DiffDropdown files={diffFiles} sessionId={sessionId} />
         </div>
       )}
 
@@ -1431,9 +1448,10 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
               timedOut={escalationTimedOut}
               timeoutSeconds={escalationTimeoutSeconds}
               loginUrl={escalationLoginUrl}
+              handoff={escalationHandoff}
               secretRequest={escalationSecretRequest}
               sessionId={sessionId}
-              onResponded={() => { setPendingEscalationId(null); setEscalationMessage(null); setEscalationTimedOut(false); setEscalationLoginUrl(null); setEscalationSecretRequest(null); }}
+              onResponded={() => { setPendingEscalationId(null); setEscalationMessage(null); setEscalationTimedOut(false); setEscalationLoginUrl(null); setEscalationHandoff(false); setEscalationSecretRequest(null); }}
             />
           ) : sendForm}
         </div>
@@ -1641,12 +1659,13 @@ function formatTimeout(seconds: number): string {
   return `${seconds}秒`;
 }
 
-export function EscalationBanner({ escalationId, message, timedOut, timeoutSeconds, loginUrl, secretRequest, sessionId, onResponded }: {
+export function EscalationBanner({ escalationId, message, timedOut, timeoutSeconds, loginUrl, handoff, secretRequest, sessionId, onResponded }: {
   escalationId: string;
   message: string | null;
   timedOut: boolean;
   timeoutSeconds: number;
   loginUrl?: string | null;
+  handoff?: boolean;
   secretRequest?: SecretRequestInfo | null;
   sessionId: string;
   onResponded: () => void;
@@ -1677,7 +1696,7 @@ export function EscalationBanner({ escalationId, message, timedOut, timeoutSecon
       <div className="border border-red-300 rounded-lg bg-red-50 p-3 space-y-2">
         <div className="flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
-          <span className="font-medium text-sm text-red-800">{secretRequest ? "シークレット入力依頼" : loginUrl ? "ログイン依頼" : "Escalation"}</span>
+          <span className="font-medium text-sm text-red-800">{secretRequest ? "シークレット入力依頼" : loginUrl ? "ログイン依頼" : handoff ? "ブラウザ引き継ぎ依頼" : "Escalation"}</span>
           {timeoutSeconds && !timedOut && (
             <span className="text-xs text-gray-500">
               (タイムアウト: {formatTimeout(timeoutSeconds)})
@@ -1751,6 +1770,33 @@ export function EscalationBanner({ escalationId, message, timedOut, timeoutSecon
                 setSending(true);
                 try {
                   await api.respondEscalation(sessionId, escalationId, "login_cancelled");
+                  onResponded();
+                } catch {
+                  // ignore
+                } finally {
+                  setSending(false);
+                }
+              }}
+              disabled={sending}
+              className="px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+            >
+              キャンセル
+            </button>
+          </div>
+        ) : handoff ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={handoffRequestPath(escalationId, sessionId)}
+              className="px-4 py-1.5 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
+            >
+              ブラウザを開いて引き継ぐ
+            </Link>
+            <button
+              onClick={async () => {
+                if (sending) return;
+                setSending(true);
+                try {
+                  await api.respondEscalation(sessionId, escalationId, "handoff_cancelled");
                   onResponded();
                 } catch {
                   // ignore
@@ -1838,7 +1884,9 @@ export function PermissionPromptBanner({ permission, sessionId, onResponded }: {
           <span className="text-xs text-gray-500 font-mono">{permission.toolName}{titleSuffix ? `: ${titleSuffix}` : ""}</span>
         </div>
         {bashCommand && (
-          <pre className="text-xs bg-gray-900 text-gray-100 border border-gray-700 rounded px-2 py-1.5 overflow-x-auto whitespace-pre-wrap">
+          // Long commands are capped so the approve/deny buttons stay on screen
+          // (this panel is sticky; a taller-than-viewport panel hid them).
+          <pre className="text-xs bg-gray-900 text-gray-100 border border-gray-700 rounded px-2 py-1.5 overflow-x-auto whitespace-pre-wrap max-h-[40vh] overflow-y-auto">
             {bashCommand}
           </pre>
         )}

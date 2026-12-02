@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,6 +26,19 @@ var sessionIDProperty = map[string]interface{}{
 type Server struct {
 	sessionID string
 	apiURL    string
+	// ctx is the context of the request being handled (HTTP transport only).
+	// Blocking calls to the agmux API (escalate, permission prompt) inherit it,
+	// so that when the CLI abandons the MCP request the API request is
+	// cancelled too and the pending escalation is cleaned up.
+	ctx context.Context
+}
+
+// requestContext returns the context for outgoing API requests.
+func (s *Server) requestContext() context.Context {
+	if s.ctx != nil {
+		return s.ctx
+	}
+	return context.Background()
 }
 
 func NewServer() *Server {
@@ -46,6 +60,13 @@ func NewServerForHTTP(sessionID, apiURL string) *Server {
 // HandleJSONRPC processes a single JSON-RPC request body and returns the response body.
 // This is intended for use from an HTTP handler.
 func (s *Server) HandleJSONRPC(requestBody []byte) []byte {
+	return s.HandleJSONRPCContext(context.Background(), requestBody)
+}
+
+// HandleJSONRPCContext is HandleJSONRPC bound to ctx (normally the incoming
+// HTTP request's context). Blocking tool calls are cancelled when ctx is done.
+func (s *Server) HandleJSONRPCContext(ctx context.Context, requestBody []byte) []byte {
+	s.ctx = ctx
 	var req jsonRPCRequest
 	if err := json.Unmarshal(requestBody, &req); err != nil {
 		resp := jsonRPCResponse{
@@ -259,6 +280,26 @@ func (s *Server) handleMethod(method string, params json.RawMessage) (interface{
 							},
 						},
 						"required": []string{"url", "reason"},
+					},
+				},
+				map[string]interface{}{
+					"name":        "request_browser_handoff",
+					"description": "get_logged_in_browser で割り当てた自分のタブを、今の状態のまま（入力途中のフォームなども含めて）ユーザーに引き継ぎ、続きの操作を依頼します。最終確認や本人にしか判断・入力できない操作など、途中からユーザーに任せたいときに使ってください。ユーザーにブラウザ通知が送られ、タップするとリモートブラウザ画面であなたのタブがそのまま開きます（再読み込みや移動はしません）。ユーザーが「完了」または「キャンセル」を押すかタイムアウトするまでブロックします。先に get_logged_in_browser を呼んでタブを使っている必要があります。戻ってきたら同じタブで作業を続け、ページの状態が変わっている可能性があるので必ず snapshot を取り直してください。",
+					"inputSchema": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"session_id": sessionIDProperty,
+							"message": map[string]interface{}{
+								"type":        "string",
+								"description": "ユーザーに表示する依頼内容（例: 「フォームの入力は済んでいます。内容を確認して送信してください」）",
+							},
+							"timeout_seconds": map[string]interface{}{
+								"type":        "integer",
+								"description": "タイムアウト秒数。デフォルト: 600秒（10分）",
+								"default":     600,
+							},
+						},
+						"required": []string{"message"},
 					},
 				},
 				map[string]interface{}{
@@ -499,6 +540,8 @@ func (s *Server) callTool(name string, args json.RawMessage) (interface{}, *json
 		return s.handleGetLoggedInBrowser(args)
 	case "request_browser_login":
 		return s.handleRequestBrowserLogin(args)
+	case "request_browser_handoff":
+		return s.handleRequestBrowserHandoff(args)
 	case "request_secret":
 		return s.handleRequestSecret(args)
 	case "publish_artifact":
@@ -893,7 +936,7 @@ func (s *Server) apiPermissionPrompt(sessionID string, toolName string, toolInpu
 	body := fmt.Sprintf(`{"id":%s,"tool_name":%s,"input":%s,"tool_use_id":%s,"timeout_seconds":300}`,
 		jsonString(permissionID), jsonString(toolName), string(toolInput), jsonString(toolUseID))
 
-	req, err := http.NewRequest("POST", url, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(s.requestContext(), "POST", url, strings.NewReader(body))
 	if err != nil {
 		return "", false, err
 	}
@@ -945,16 +988,16 @@ func (s *Server) apiSendNotification(sessionID string, message string) error {
 }
 
 func (s *Server) apiEscalate(sessionID string, message string, timeoutSeconds int, loginURL string) (string, bool, error) {
-	var extra map[string]string
+	var extra map[string]any
 	if loginURL != "" {
-		extra = map[string]string{"login_url": loginURL}
+		extra = map[string]any{"login_url": loginURL}
 	}
 	return s.apiEscalateWith(sessionID, message, timeoutSeconds, extra)
 }
 
-// apiEscalateWith creates an escalation with extra string fields in the body
+// apiEscalateWith creates an escalation with extra fields in the body
 // (login_url, secret_name, ...) and blocks until it is answered.
-func (s *Server) apiEscalateWith(sessionID string, message string, timeoutSeconds int, extra map[string]string) (string, bool, error) {
+func (s *Server) apiEscalateWith(sessionID string, message string, timeoutSeconds int, extra map[string]any) (string, bool, error) {
 	escalationID := uuid.New().String()
 	url := fmt.Sprintf("%s/api/sessions/%s/escalate", s.apiURL, sessionID)
 	payload := map[string]interface{}{
@@ -971,7 +1014,7 @@ func (s *Server) apiEscalateWith(sessionID string, message string, timeoutSecond
 	}
 	body := string(bodyBytes)
 
-	req, err := http.NewRequest("POST", url, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(s.requestContext(), "POST", url, strings.NewReader(body))
 	if err != nil {
 		return "", false, err
 	}

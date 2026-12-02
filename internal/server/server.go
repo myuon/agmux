@@ -74,6 +74,9 @@ type Server struct {
 	noticeMu   sync.Mutex
 	notices    map[string][]string
 	noticeSend func(id, text string) error
+
+	// Images handed out by the stream responses (see stream_images.go).
+	streamImages streamImageCache
 }
 
 func New(sessions session.SessionService, hub *Hub, devMode bool, logger *slog.Logger, sqlDB *sql.DB, port int) *Server {
@@ -102,11 +105,9 @@ func New(sessions session.SessionService, hub *Hub, devMode bool, logger *slog.L
 		// ApplyLine has already run for these lines, so subagent-owned tasks
 		// started in this batch are known.
 		newLines = sessions.AnnotateSubagentOwnedTaskLines(sessionID, newLines)
-		// Convert lines to json.RawMessage for proper JSON encoding
-		rawLines := make([]json.RawMessage, len(newLines))
-		for i, line := range newLines {
-			rawLines[i] = json.RawMessage(line)
-		}
+		// newLines are the last lines of the stream, so they start at
+		// total-len(newLines). Inline images become URLs, as in /stream.
+		rawLines := s.rewriteStreamLines(sessionID, total-len(newLines), newLines)
 		hub.BroadcastToSubscribers(sessionID, Message{
 			Type: "stream_update",
 			Data: map[string]interface{}{
@@ -232,6 +233,7 @@ func (s *Server) setupRoutes() {
 		r.Post("/sessions/{id}/clear", s.clearSession)
 		r.Get("/sessions/{id}/stream", s.getSessionStream)
 		r.Get("/sessions/{id}/stream/subagent", s.getSubagentStream)
+		r.Get("/sessions/{id}/stream/image/{key}", s.getStreamImage)
 		r.Get("/sessions/{id}/diff", s.getSessionDiff)
 		r.Get("/sessions/{id}/claude-md", s.getClaudeMD)
 		r.Get("/sessions/{id}/settings-json", s.getSettingsJSON)
@@ -689,6 +691,10 @@ func (s *Server) sendToSession(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if err := s.sessions.SendKeysWithImages(id, req.Text, images); err != nil {
+		if errors.Is(err, session.ErrSessionNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1054,6 +1060,9 @@ type createEscalationRequest struct {
 	// SecretName marks a secret-registration request (request_secret).
 	SecretName        string `json:"secret_name,omitempty"`
 	SecretDescription string `json:"secret_description,omitempty"`
+	// Handoff marks a browser-handoff request (request_browser_handoff). The
+	// tab handed over is the session's agent tab, resolved here.
+	Handoff bool `json:"handoff,omitempty"`
 }
 
 func (s *Server) createEscalation(w http.ResponseWriter, r *http.Request) {
@@ -1084,11 +1093,25 @@ func (s *Server) createEscalation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if req.Handoff && (req.LoginURL != "" || req.SecretName != "") {
+		writeError(w, http.StatusBadRequest, "handoff cannot be combined with login_url or secret_name")
+		return
+	}
+
 	// Get session name for notification
 	sess, err := s.sessions.Get(sessionID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
+	}
+
+	var handoffTarget string
+	if req.Handoff {
+		handoffTarget, err = s.resolveHandoffTarget(r.Context(), sessionID)
+		if err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 	}
 
 	s.recordSessionAction(sessionID, "escalation", req.Message)
@@ -1108,6 +1131,8 @@ func (s *Server) createEscalation(w http.ResponseWriter, r *http.Request) {
 	if req.SecretName != "" {
 		secretReq = &SecretRequestInfo{Name: req.SecretName, Description: req.SecretDescription, ProjectPath: sess.ProjectPath}
 		ch = s.escalations.CreateSecretRequest(req.ID, sessionID, req.Message, timeoutSeconds, *secretReq)
+	} else if req.Handoff {
+		ch = s.escalations.CreateHandoff(req.ID, sessionID, req.Message, timeoutSeconds, handoffTarget)
 	} else {
 		ch = s.escalations.CreateWithLoginURL(req.ID, sessionID, req.Message, timeoutSeconds, req.LoginURL)
 	}
@@ -1131,6 +1156,7 @@ func (s *Server) createEscalation(w http.ResponseWriter, r *http.Request) {
 			"timeoutSeconds": timeoutSeconds,
 			"loginUrl":       req.LoginURL,
 			"secretRequest":  secretReq,
+			"handoff":        req.Handoff,
 		},
 	})
 	timeout := time.Duration(timeoutSeconds) * time.Second
@@ -1428,16 +1454,19 @@ func (s *Server) getSubagentStream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	filtered := session.FilterSubagentLines(lines, parentToolUseID)
-	if len(filtered) == 0 {
+	indexes := session.FilterSubagentLineIndexes(lines, parentToolUseID)
+	result := make([]json.RawMessage, 0, len(indexes))
+	for _, i := range indexes {
+		result = append(result, json.RawMessage(s.rewriteStreamLine(id, i, lines[i])))
+	}
+	if len(indexes) == 0 {
 		// Background subagents do not emit their messages into the stream-json;
 		// the Claude CLI writes them to a per-subagent transcript instead.
-		filtered = s.readSubagentTranscript(id, parentToolUseID, r.URL.Query().Get("agentId"))
-	}
-
-	result := make([]json.RawMessage, 0, len(filtered))
-	for _, line := range filtered {
-		result = append(result, json.RawMessage(line))
+		// Transcript lines are not part of the session stream, so their images
+		// have no stream index to refer to and stay inline.
+		for _, line := range s.readSubagentTranscript(id, parentToolUseID, r.URL.Query().Get("agentId")) {
+			result = append(result, json.RawMessage(line))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"lines": result,
@@ -1461,13 +1490,8 @@ func (s *Server) getSessionStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		lines = s.sessions.AnnotateSubagentOwnedTaskLines(id, lines)
-		var result []json.RawMessage
-		for _, line := range lines {
-			result = append(result, json.RawMessage(line))
-		}
-		if result == nil {
-			result = []json.RawMessage{}
-		}
+		// The lines run up to total, so the first one is at total-len(lines).
+		result := s.rewriteStreamLines(id, total-len(lines), lines)
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"lines": result,
 			"total": total,
@@ -1496,10 +1520,7 @@ func (s *Server) getSessionStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		lines = s.sessions.AnnotateSubagentOwnedTaskLines(id, lines)
-		result := make([]json.RawMessage, 0, len(lines))
-		for _, line := range lines {
-			result = append(result, json.RawMessage(line))
-		}
+		result := s.rewriteStreamLines(id, start, lines)
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"lines": result,
 			"total": total,
@@ -1519,13 +1540,7 @@ func (s *Server) getSessionStream(w http.ResponseWriter, r *http.Request) {
 		start = 0
 	}
 
-	var result []json.RawMessage
-	for _, line := range lines {
-		result = append(result, json.RawMessage(line))
-	}
-	if result == nil {
-		result = []json.RawMessage{}
-	}
+	result := s.rewriteStreamLines(id, start, lines)
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"lines": result,
@@ -2195,23 +2210,38 @@ func collectGlobalSkills() []string {
 // helpers
 
 // slogRequestLogger returns a chi middleware that logs HTTP requests via slog.
+// largeResponseBytes is the response size (after compression) from which a
+// request is logged at Info, to find what drives mobile data usage.
+const largeResponseBytes = 100 << 10
+
+// requestLogLevel: Debug normally (these lines were ~95% of agmux.log), Info
+// for large responses, Warn for 5xx.
+func requestLogLevel(status, bytes int) slog.Level {
+	switch {
+	case status >= 500:
+		return slog.LevelWarn
+	case bytes >= largeResponseBytes:
+		return slog.LevelInfo
+	default:
+		return slog.LevelDebug
+	}
+}
+
 func slogRequestLogger(logger *slog.Logger) func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			start := time.Now()
 			next.ServeHTTP(ww, r)
-			// Debug normally (these lines were ~95% of agmux.log); 5xx stays visible.
-			level := slog.LevelDebug
-			if ww.Status() >= 500 {
-				level = slog.LevelWarn
-			}
-			logger.Log(r.Context(), level, "http request",
+			logger.Log(r.Context(), requestLogLevel(ww.Status(), ww.BytesWritten()), "http request",
 				"method", r.Method,
 				"path", r.URL.Path,
+				"query", r.URL.RawQuery,
 				"status", ww.Status(),
 				"bytes", ww.BytesWritten(),
 				"duration", time.Since(start).String(),
+				// Requests through the Cloudflare tunnel (phone etc.) carry Cf-Ray.
+				"tunnel", r.Header.Get("Cf-Ray") != "",
 			)
 		})
 	}
@@ -2304,12 +2334,29 @@ func (s *Server) getSessionDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	files, err := getWorkingTreeDiff(sess.ProjectPath)
+	// ?summary=1 returns only the changed file list (path + status, empty
+	// diff). It runs just `git status` and is what the session header badge
+	// polls; the full diff is fetched only while the diff view is open.
+	summary := r.URL.Query().Get("summary") == "1"
+	var files []diffFileEntry
+	if summary {
+		files, err = getWorkingTreeStatus(sess.ProjectPath)
+	} else {
+		files, err = getWorkingTreeDiff(sess.ProjectPath)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"files": files})
+	body, err := json.Marshal(map[string]interface{}{"files": files})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	body = append(body, '\n')
+	// The diff can be several MB; an unchanged one is answered with 304.
+	w.Header().Set("Content-Type", "application/json")
+	writeCachedBody(w, r, weakETag(body), body)
 }
 
 // parseAtReferences extracts file paths from @filename references in CLAUDE.md content.
@@ -2452,16 +2499,60 @@ func (s *Server) getSettingsJSON(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func getWorkingTreeDiff(projectPath string) ([]diffFileEntry, error) {
-	// Get file list with status
+// gitStatusPorcelain returns the trimmed `git status --porcelain` output.
+func gitStatusPorcelain(projectPath string) (string, error) {
 	cmd := exec.Command("git", "status", "--porcelain")
 	cmd.Dir = projectPath
 	out, err := cmd.Output()
 	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(string(out), "\n"), nil
+}
+
+// parseStatusLine splits a `git status --porcelain` line into the raw XY
+// status code and the (post-rename) path. ok is false for malformed lines.
+func parseStatusLine(line string) (statusCode, filePath string, ok bool) {
+	if len(line) < 4 {
+		return "", "", false
+	}
+	// git status --porcelain format: XY filename (XY is 2 chars, then 1 space)
+	statusCode = strings.TrimSpace(line[:2])
+	filePath = line[3:]
+	// Handle renamed files: "R  old -> new"
+	if idx := strings.Index(filePath, " -> "); idx >= 0 {
+		filePath = filePath[idx+4:]
+	}
+	return statusCode, filePath, true
+}
+
+// getWorkingTreeStatus returns the changed files with their status but no
+// diff text. It is much cheaper than getWorkingTreeDiff.
+func getWorkingTreeStatus(projectPath string) ([]diffFileEntry, error) {
+	statusOutput, err := gitStatusPorcelain(projectPath)
+	if err != nil {
 		return nil, err
 	}
+	files := []diffFileEntry{}
+	if statusOutput == "" {
+		return files, nil
+	}
+	for _, line := range strings.Split(statusOutput, "\n") {
+		statusCode, filePath, ok := parseStatusLine(line)
+		if !ok {
+			continue
+		}
+		files = append(files, diffFileEntry{Path: filePath, Status: mapGitStatus(statusCode)})
+	}
+	return files, nil
+}
 
-	statusOutput := strings.TrimRight(string(out), "\n")
+func getWorkingTreeDiff(projectPath string) ([]diffFileEntry, error) {
+	// Get file list with status
+	statusOutput, err := gitStatusPorcelain(projectPath)
+	if err != nil {
+		return nil, err
+	}
 	if statusOutput == "" {
 		return []diffFileEntry{}, nil
 	}
@@ -2483,15 +2574,9 @@ func getWorkingTreeDiff(projectPath string) ([]diffFileEntry, error) {
 	// Parse status lines
 	var files []diffFileEntry
 	for _, line := range strings.Split(statusOutput, "\n") {
-		if len(line) < 4 {
+		statusCode, filePath, ok := parseStatusLine(line)
+		if !ok {
 			continue
-		}
-		// git status --porcelain format: XY filename (XY is 2 chars, then 1 space)
-		statusCode := strings.TrimSpace(line[:2])
-		filePath := line[3:]
-		// Handle renamed files: "R  old -> new"
-		if idx := strings.Index(filePath, " -> "); idx >= 0 {
-			filePath = filePath[idx+4:]
 		}
 
 		// Map status codes to single letter
@@ -2588,7 +2673,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mcpServer := mcp.NewServerForHTTP(sessionID, apiURL)
-	respBody := mcpServer.HandleJSONRPC(body)
+	respBody := mcpServer.HandleJSONRPCContext(r.Context(), body)
 	if respBody == nil {
 		// Notification — no response needed
 		w.WriteHeader(http.StatusNoContent)
