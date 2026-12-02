@@ -47,4 +47,9 @@ func TestGetLoggedInBrowserReturnsBoundCommand(t *testing.T) {
 	if !strings.Contains(text, want) {
 		t.Fatalf("command form missing: %s", text)
 	}
+	// zsh does not word-split $VAR, so the guidance must steer agents to a
+	// shell function rather than a string variable holding the prefix.
+	if !strings.Contains(text, `ab() { `+want+` "$@"; }`) {
+		t.Fatalf("shell function guidance missing: %s", text)
+	}
 }

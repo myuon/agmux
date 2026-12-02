@@ -3,7 +3,7 @@ import { SystemEventRow } from "../ui/SystemEventRow";
 import { RateLimitEventRow } from "../ui/RateLimitEventRow";
 import { ApiRetryEventRow } from "../ui/ApiRetryEventRow";
 import type { StreamDisplayItem } from "../../models/stream";
-import { chunkToolCallRuns } from "../../models/stream";
+import { chunkToolCallRuns, streamImageSrc } from "../../models/stream";
 import { ToolCallView } from "./ToolCallView";
 import { ToolCallGroupView } from "./ToolCallGroupView";
 import { ChoiceCardView } from "./ChoiceCards";
@@ -47,7 +47,8 @@ export function StreamDisplayItemView({ item, onAnswer, sessionId, pendingPermis
   if (item.kind === "image") {
     return (
       <img
-        src={`data:${item.mediaType};base64,${item.data}`}
+        src={streamImageSrc(item)}
+        loading="lazy"
         alt="attached"
         className="max-w-xs max-h-48 rounded border border-gray-200"
       />

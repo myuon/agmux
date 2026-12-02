@@ -64,13 +64,15 @@ agent-browser のコマンドは、毎回必ず次の形式で実行してくだ
   %s snapshot -i
 
 注意:
+- 接頭辞を AB="agent-browser --session ..." のように文字列変数に入れて $AB open ... と実行しないでください。zsh は変数を単語分割しないため、接頭辞全体が1つのコマンド名とみなされて "no such file or directory" (exit 127) になります。毎回接頭辞をそのまま書くか、まとめたい場合はシェル関数（例: ab() { %s "$@"; }）にしてください。
 - このエンドポイントからはあなたのセッション専用のタブだけが見えます（ユーザーのタブや他セッションのタブは見えず、操作もできません）。エンドポイントを迂回して Chrome に直接接続しないでください。
 - 終了時は `+"`agent-browser --session %s close`"+` で足ります（タブ自体はセッション終了時に自動で閉じられます）。
 - ログイン状態はユーザー本人のものです。必要なサイトの閲覧・操作に限り、Cookie やページ内容を出力・記録しないでください。
 - ログインが必要なのにログインされていない場合（ログインページにリダイレクトされた等）は、自分でログインしようとせず request_browser_login でユーザーに再ログインを依頼してください。
+- 途中まで操作したページの続き（最終確認や送信など）をユーザーに任せたいときは request_browser_handoff でこのタブをそのまま引き継げます。
 - 通常の Web 閲覧にはこのブラウザを使わず、agent-browser を単独で使ってください。
 - Chrome が再起動された等でタブが無効になった場合は、このツールをもう一度呼ぶと新しいタブが割り当てられます（返された --cdp の URL を使い直すこと）。
-`, state, tab.TargetID, tab.CDPURL, name, prefix, prefix, prefix, name)
+`, state, tab.TargetID, tab.CDPURL, name, prefix, prefix, prefix, prefix, name)
 }
 
 func (s *Server) apiAgentTab(sessionID string) (*agentTabResponse, error) {
