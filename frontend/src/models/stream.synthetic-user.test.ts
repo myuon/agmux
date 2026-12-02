@@ -17,6 +17,20 @@ describe("isSynthetic user text", () => {
     ]);
   });
 
+  it("drops the tools-used tag and the resume instructions from the compaction summary", () => {
+    const head = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.";
+    const transcript = "If you need specific details from before compaction, read the full transcript at: /tmp/x.jsonl";
+    const resume = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary.";
+    const after = "The messages after this summary are the most recent messages from before compaction, kept verbatim.";
+    const wrapped = `${head}\n\n<system-reminder>\n<tools-used-before-summary>Agent, Bash</tools-used-before-summary>\n</system-reminder>\nSummary:\n1. Intent\n\n${transcript}\n${resume}\n\n${after}`;
+    const bare = `${head}\n\n<tools-used-before-summary>Agent, Bash</tools-used-before-summary>\nSummary:\n1. Intent\n\n${transcript}\n${resume}`;
+    const expected = `${head}\n\nSummary:\n1. Intent\n\n${transcript}`;
+    for (const text of [wrapped, bare]) {
+      const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+      expect(groups[0].items[0]).toMatchObject({ eventType: "compact_summary", detail: expected });
+    }
+  });
+
   it("keeps the Stop hook feedback body visible", () => {
     const groups = mergeStreamEntries(asEntries([synthetic("Stop hook feedback:\nSTATE.md を更新してください")]));
     expect(groups[0].role).toBe("system");
