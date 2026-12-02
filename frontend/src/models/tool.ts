@@ -132,6 +132,12 @@ export function stripSubagentHandback(result: string): string {
   const lines = result.split("\n");
   const markerIdx = lines.findIndex((l) => l.startsWith(HANDBACK_MARKER));
   if (markerIdx < 0) return result;
+  // Only the optional tools-used note (or blank lines) may precede the marker;
+  // otherwise this is not the hand-back frame and nothing is stripped.
+  const preambleOk = lines
+    .slice(0, markerIdx)
+    .every((l) => l.trim() === "" || /^\s*<tools-used-before-summary>[\s\S]*<\/tools-used-before-summary>\s*$/.test(l));
+  if (!preambleOk) return result;
   const startIdx = lines.findIndex((l, i) => i >= markerIdx && l.includes(HANDBACK_REPORT_START));
   if (startIdx < 0) return result;
   const head = lines[startIdx];

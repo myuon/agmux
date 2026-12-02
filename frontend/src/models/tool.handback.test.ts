@@ -34,6 +34,11 @@ describe("stripSubagentHandback", () => {
     expect(stripSubagentHandback(`${PREAMBLE}\n  done\n    nested`)).toBe("done\n  nested");
   });
 
+  it("leaves the text unchanged when other content precedes the marker", () => {
+    const quoted = `some output\n${PREAMBLE}\n  report`;
+    expect(stripSubagentHandback(quoted)).toBe(quoted);
+  });
+
   it("returns results without the frame unchanged", () => {
     const plain = "  indented output\nno frame here";
     expect(stripSubagentHandback(plain)).toBe(plain);
