@@ -542,10 +542,22 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// Claude Code prepends notes wrapped in <system-reminder>…</system-reminder> to
+// some tool results (e.g. Read: "Warning: the file exists but the contents are
+// empty." or "This memory is N days old…" followed by the file body).
+// Remove the leading wrapper tags and keep the inner text and anything after it.
+export function stripSystemReminderTag(result: string): string {
+  const m = result.match(/^\s*<system-reminder>\n?([\s\S]*?)\n?<\/system-reminder>\n?([\s\S]*)$/);
+  if (!m) return result;
+  const inner = m[1];
+  const rest = m[2].replace(/\s+$/, "");
+  return rest ? `${inner}\n${rest}` : inner;
+}
+
 // Remove model-facing wrappers and notes from a tool_result before display.
 // Each step only touches a known exact tag or sentence at the start/end.
 function cleanToolResultText(result: string): string {
-  return stripToolUseErrorTag(stripPersistedOutputTag(result));
+  return stripToolUseErrorTag(stripPersistedOutputTag(stripSystemReminderTag(result)));
 }
 
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id

@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { systemReminderLines } from "./systemReminder";
 import { peerMessageLines } from "./peerMessage";
 import { persistedOutputLines } from "./persistedOutput";
 import { mockSessions } from "./sessionListScenarios";
@@ -194,6 +195,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Tool Use Error",
     description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示）",
     lines: toolUseErrorLines,
+  },
+  {
+    id: "system-reminder",
+    type: "stream",
+    label: "System Reminder",
+    description: "<system-reminder> の注記付きツール結果（タグを除いて表示）",
+    lines: systemReminderLines,
   },
   {
     id: "send-error",
