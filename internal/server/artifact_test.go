@@ -207,8 +207,18 @@ func TestRawArtifactAfterUpdateKeepsHeaders(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		require.Equal(t, 200, w.Code)
 		assert.Equal(t, "<h1>v2</h1>", w.Body.String(), "query param ignored")
-		assert.Equal(t, "private, no-store", w.Header().Get("Cache-Control"))
-		assert.Equal(t, before.Header(), w.Header(), "headers identical to pre-update")
+		assert.Equal(t, "private, no-cache", w.Header().Get("Cache-Control"))
+		assert.NotEqual(t, before.Header().Get("ETag"), w.Header().Get("ETag"), "ETag changes with the content")
+		for _, k := range []string{"Content-Type", "Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy", "Cross-Origin-Resource-Policy", "Cache-Control"} {
+			assert.Equal(t, before.Header().Get(k), w.Header().Get(k), k)
+		}
+		// The pre-update ETag must not be answered with 304.
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("If-None-Match", before.Header().Get("ETag"))
+		stale := httptest.NewRecorder()
+		h.ServeHTTP(stale, req)
+		assert.Equal(t, 200, stale.Code)
+		assert.Equal(t, "<h1>v2</h1>", stale.Body.String())
 		assert.Contains(t, w.Header().Get("Content-Security-Policy"), "sandbox allow-scripts")
 		assert.NotContains(t, w.Header().Get("Content-Security-Policy"), "allow-same-origin")
 	}
@@ -302,4 +312,32 @@ func TestCreateAndUpdateArtifactPinned(t *testing.T) {
 	require.Equal(t, 200, putArtifact(h, id, `{"pinned":false}`).Code)
 	a, _ = store.Get(id)
 	assert.False(t, a.Pinned)
+}
+
+func TestRawArtifactETag304(t *testing.T) {
+	h, _, id := newArtifactTestServer(t)
+	first := httptest.NewRecorder()
+	h.ServeHTTP(first, httptest.NewRequest("GET", "/artifacts/"+id+"/raw?v=1", nil))
+	require.Equal(t, 200, first.Code)
+	etag := first.Header().Get("ETag")
+	require.NotEmpty(t, etag)
+	assert.Equal(t, "private, no-cache", first.Header().Get("Cache-Control"))
+
+	req := httptest.NewRequest("GET", "/artifacts/"+id+"/raw?v=1", nil)
+	req.Header.Set("If-None-Match", etag)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusNotModified, w.Code)
+	assert.Empty(t, w.Body.String())
+	assert.Equal(t, etag, w.Header().Get("ETag"))
+	// Security headers are kept on the 304 too.
+	assert.Contains(t, w.Header().Get("Content-Security-Policy"), "sandbox allow-scripts")
+	assert.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))
+
+	req = httptest.NewRequest("GET", "/artifacts/"+id+"/raw", nil)
+	req.Header.Set("If-None-Match", `W/"other"`)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	assert.Equal(t, 200, w.Code)
+	assert.Equal(t, "<h1>hi</h1>", w.Body.String())
 }
