@@ -542,6 +542,13 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// Claude Code appends a model-facing note to Write/Edit results:
+// "... has been updated successfully. (file state is current in your context — no need to Read it back)".
+// Drop only that trailing parenthetical.
+export function stripFileStateNote(result: string): string {
+  return result.replace(/\s*\(file state is current in your context — no need to Read it back\)(\s*)$/, "$1");
+}
+
 // Claude Code appends a model-facing instruction to WebSearch results. Drop it from the display.
 const WEB_SEARCH_REMINDER = "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.";
 export function stripWebSearchReminder(result: string): string {
@@ -581,7 +588,7 @@ export function stripSystemReminderTag(result: string): string {
 // Each step only touches a known exact tag or sentence at the start/end.
 function cleanToolResultText(result: string): string {
   const unwrapped = stripToolUseErrorTag(stripPersistedOutputTag(stripSystemReminderTag(result)));
-  return stripWebSearchReminder(stripFetchedWebContentTag(unwrapped));
+  return stripFileStateNote(stripWebSearchReminder(stripFetchedWebContentTag(unwrapped)));
 }
 
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id

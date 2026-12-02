@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { fileStateNoteLines } from "./fileStateNote";
 import { webSearchReminderLines } from "./webSearchReminder";
 import { fetchedWebContentLines } from "./fetchedWebContent";
 import { systemReminderLines } from "./systemReminder";
@@ -218,6 +219,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "WebSearch Reminder",
     description: "末尾に REMINDER 文が付いた WebSearch 結果（REMINDER 文を除いて表示）",
     lines: webSearchReminderLines,
+  },
+  {
+    id: "file-state-note",
+    type: "stream",
+    label: "File State Note",
+    description: "Write/Edit 結果末尾のモデル向け注記（file state is current…）を除いて表示",
+    lines: fileStateNoteLines,
   },
   {
     id: "send-error",
