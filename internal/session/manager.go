@@ -663,6 +663,16 @@ func (m *Manager) updateHolderPID(id string, pid int) {
 	}
 }
 
+// recordRespawnedHolder records the PID of a holder newly spawned by the
+// send-time auto-recovery and clears last_error. The error belonged to the
+// previous holder; once a fresh one is running it is stale, the same as after
+// Reconnect / Restart.
+func (m *Manager) recordRespawnedHolder(id string, pid int) {
+	if _, err := m.db.Exec("UPDATE sessions SET holder_pid = ?, last_error = NULL, updated_at = ? WHERE id = ?", pid, time.Now(), id); err != nil {
+		m.logger.Error("failed to record respawned holder", "sessionId", id, "pid", pid, "error", err)
+	}
+}
+
 // adoptLiveHolder connects to the session's holder recorded in the DB if that
 // process is still alive, registers it as the session's stream process and
 // returns it. It returns nil when there is no live holder or the connection
@@ -1878,7 +1888,7 @@ func (m *Manager) sendKeysWithImages(id string, text string, images []ImageData)
 			m.streamMu.Lock()
 			m.streamProcesses[id] = sp
 			m.streamMu.Unlock()
-			m.updateHolderPID(id, hsp.HolderPID())
+			m.recordRespawnedHolder(id, hsp.HolderPID())
 			return nil
 		}
 
@@ -1903,7 +1913,7 @@ func (m *Manager) sendKeysWithImages(id string, text string, images []ImageData)
 			m.streamMu.Lock()
 			m.streamProcesses[id] = sp
 			m.streamMu.Unlock()
-			m.updateHolderPID(id, hsp.HolderPID())
+			m.recordRespawnedHolder(id, hsp.HolderPID())
 			return nil
 		}
 
@@ -1928,7 +1938,7 @@ func (m *Manager) sendKeysWithImages(id string, text string, images []ImageData)
 		m.streamMu.Lock()
 		m.streamProcesses[id] = sp
 		m.streamMu.Unlock()
-		m.updateHolderPID(id, hsp.HolderPID())
+		m.recordRespawnedHolder(id, hsp.HolderPID())
 	}
 	return sp.SendWithImages(text, images)
 }

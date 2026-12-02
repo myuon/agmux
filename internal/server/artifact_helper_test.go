@@ -80,7 +80,8 @@ func TestRawArtifactInjectsHelperOnlyWithDataFiles(t *testing.T) {
 	want := strings.Replace(html, "<head>", "<head>"+string(artifactDataHelperTag(id)), 1)
 	assert.Equal(t, want, body)
 	assert.Empty(t, r.Header().Get("Content-Length"))
-	assert.Empty(t, r.Header().Get("ETag"))
+	// The ETag is computed over the served (injected) body.
+	assert.Equal(t, weakETag([]byte(want), []byte(r.Header().Get("Content-Security-Policy"))), r.Header().Get("ETag"))
 
 	// Clearing the data files restores the original bytes.
 	_, err := e.store.Touch(id, "T", &artifact.DataFiles{})
