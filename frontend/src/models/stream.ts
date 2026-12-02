@@ -668,7 +668,18 @@ export function stripSystemReminderTag(result: string): string {
 // Each step only touches a known exact tag or sentence at the start/end.
 function cleanToolResultText(result: string): string {
   const unwrapped = stripToolUseErrorTag(stripPersistedOutputTag(stripSystemReminderTag(result)));
-  return stripBlockedSleepHint(stripModifiedOnDiskInstruction(rewriteWebFetchNotice(rewriteWebFetchNote(stripStaleReadHint(stripFileStateNote(stripWebSearchReminder(stripFetchedWebContentTag(unwrapped))))))));
+  const steps = [
+    stripFetchedWebContentTag,
+    stripWebSearchReminder,
+    stripFileStateNote,
+    stripStaleReadHint,
+    rewriteWebFetchNote,
+    rewriteWebFetchNotice,
+    stripModifiedOnDiskInstruction,
+    stripBlockedSleepHint,
+    stripReadSizeLimitHint,
+  ];
+  return steps.reduce((text, step) => step(text), unwrapped);
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
@@ -700,6 +711,14 @@ export function stripModifiedOnDiskInstruction(result: string): string {
     / — the edit applied cleanly, but the file contains other changes not in your context\. Read it before edits that depend on surrounding content\.\)\s*$/,
     ")",
   );
+}
+
+// The Read tool's size-limit error appends model-facing instructions
+// ("Use offset and limit …", "call Read again with allow_large: true …").
+// Show only the first sentence stating the limit was exceeded.
+export function stripReadSizeLimitHint(result: string): string {
+  const m = result.match(/^(\s*(?:Error: )?File content \([\d,]+ tokens\) exceeds maximum allowed tokens \([\d,]+\)\.)\s+Use offset and limit[\s\S]*$/);
+  return m ? m[1].trim() : result;
 }
 
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id

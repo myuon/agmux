@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { readSizeLimitLines } from "./readSizeLimit";
 import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
 import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
@@ -290,6 +291,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Tool Result Text Blocks",
     description: "複数の text ブロックからなる tool_result（ブロックの境目で改行する）",
     lines: toolResultTextBlocksLines,
+  },
+  {
+    id: "read-size-limit",
+    type: "stream",
+    label: "Read size limit",
+    description: "Read のサイズ超過エラー（モデル向けの指示を除いて表示）",
+    lines: readSizeLimitLines,
   },
   {
     id: "send-error",
