@@ -34,6 +34,16 @@ describe("isSynthetic user text", () => {
     expect(groups[0]).toMatchObject({ role: "system", items: [{ eventType: "image_scale_note", detail: text }] });
   });
 
+  it("labels the safety classifier stop notice", () => {
+    const text =
+      "Your response above was stopped by a safety classifier — this is not a tool or API error. The rest of it was withheld, and tool calls in it that had not finished did not run. Do not produce that content again, even reworded.";
+    const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+    expect(groups[0]).toMatchObject({
+      role: "system",
+      items: [{ eventType: "safety_classifier_stop", label: expect.stringContaining("応答を打ち切りました"), detail: text }],
+    });
+  });
+
   it("still shows ordinary user text as a user bubble", () => {
     const groups = mergeStreamEntries(
       asEntries([{ type: "user", message: { role: "user", content: [{ type: "text", text: "hello" }] } }]),
