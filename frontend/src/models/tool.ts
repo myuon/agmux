@@ -193,3 +193,28 @@ export function formatAgentResultTrailers(result: string): string {
   if (usage === null) return body;
   return body ? `${body}\n${usage}` : usage;
 }
+
+/** Sentence the harness appends to a queued SendMessage result for the model. */
+const SEND_MESSAGE_RESEND_NOTE =
+  /\s*If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending\.\s*$/;
+
+/**
+ * SendMessage results are a JSON object such as
+ * `{"success":true,"message":"Message queued for delivery to <id> at its next tool round. If it finishes first, ...","pin":{...}}`.
+ * Returns just the human-readable message (without the resend instruction aimed
+ * at the model), or null when the result is not that JSON shape.
+ */
+export function formatSendMessageResult(result: string): string | null {
+  const trimmed = result.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const message = (parsed as Record<string, unknown>).message;
+  if (typeof message !== "string" || message.trim() === "") return null;
+  return message.replace(SEND_MESSAGE_RESEND_NOTE, "").trim();
+}
