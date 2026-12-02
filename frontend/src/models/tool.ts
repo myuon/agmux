@@ -28,8 +28,11 @@ export function toolDescription(name: string, input: unknown): string | null {
     if ("description" in inp && inp.description) return String(inp.description);
     if ("command" in inp) return String(inp.command).split("\n")[0].slice(0, 120);
   }
-  if ((name === "Read" || name === "Write" || name === "Edit") && inp && "file_path" in inp) {
-    const fp = String(inp.file_path);
+  if ((name === "Read" || name === "Write" || name === "Edit") && inp) {
+    // Claude Code accepts `path` as an alias of `file_path`.
+    const raw = inp.file_path ?? inp.path;
+    if (typeof raw !== "string") return null;
+    const fp = raw;
     const parts = fp.split("/");
     return parts[parts.length - 1] || fp;
   }

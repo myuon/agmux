@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { writeAliasLines } from "./writeAlias";
 import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
 import { fileStateNoteLines } from "./fileStateNote";
@@ -242,6 +243,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "WebFetch Truncation Note",
     description: "末尾に [WebFetch note: …] が付いた途中までの WebFetch 結果（呼び直しの指示を除いて表示）",
     lines: webFetchNoteLines,
+  },
+  {
+    id: "write-alias",
+    type: "stream",
+    label: "Write (path/file_text)",
+    description: "Write が path / file_text エイリアスで呼ばれてもファイル名と本文を表示する",
+    lines: writeAliasLines,
   },
   {
     id: "send-error",

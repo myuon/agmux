@@ -46,7 +46,7 @@ function isEditLike(v: unknown): v is EditLike {
  * MultiEdit / NotebookEdit). Returns undefined to fall back to the generic view.
  */
 function renderSpecialField(toolName: string, key: string, value: unknown, input: Record<string, unknown>): ReactNode | undefined {
-  const lang = langFromPath(input.file_path ?? input.notebook_path);
+  const lang = langFromPath(input.file_path ?? input.path ?? input.notebook_path);
   switch (toolName) {
     case "Bash":
       if (key === "command" && typeof value === "string") {
@@ -54,7 +54,7 @@ function renderSpecialField(toolName: string, key: string, value: unknown, input
       }
       break;
     case "Write":
-      if (key === "content" && typeof value === "string") {
+      if ((key === "content" || key === "file_text") && typeof value === "string") {
         return <CodeField key={key} name={key}><HighlightedCode code={value} lang={lang} lineNumbers="fromOne" /></CodeField>;
       }
       break;
@@ -122,7 +122,7 @@ export function ToolResultView({ toolName, input, result, isError }: {
   result: string;
   isError?: boolean;
 }) {
-  const filePath = input && typeof input === "object" ? (input as Record<string, unknown>).file_path : undefined;
+  const filePath = input && typeof input === "object" ? ((input as Record<string, unknown>).file_path ?? (input as Record<string, unknown>).path) : undefined;
   const numbered =
     !isError && (toolName === "Read" || toolName === "Edit" || toolName === "MultiEdit" || toolName === "Write")
       ? parseNumberedLines(result)
