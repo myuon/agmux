@@ -2500,11 +2500,17 @@ func (s *Server) getSettingsJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 // gitStatusPorcelain returns the trimmed `git status --porcelain` output.
+// A project directory that is not inside a git repository has no working-tree
+// changes, so it yields "" rather than an error.
 func gitStatusPorcelain(projectPath string) (string, error) {
 	cmd := exec.Command("git", "status", "--porcelain")
 	cmd.Dir = projectPath
 	out, err := cmd.Output()
 	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && strings.Contains(string(exitErr.Stderr), "not a git repository") {
+			return "", nil
+		}
 		return "", err
 	}
 	return strings.TrimRight(string(out), "\n"), nil

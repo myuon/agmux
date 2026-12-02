@@ -118,3 +118,18 @@ func TestETagMatches(t *testing.T) {
 	assert.False(t, etagMatches(``, `W/"abc"`))
 	assert.False(t, etagMatches(`W/"abd"`, `W/"abc"`))
 }
+
+func TestSessionDiffNonGitProject(t *testing.T) {
+	dir := t.TempDir()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	s := &Server{logger: logger, sessions: projectSessions{projects: map[string]string{"s1": dir}}}
+	r := chi.NewRouter()
+	r.Get("/api/sessions/{id}/diff", s.getSessionDiff)
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
+
+	for _, path := range []string{"/api/sessions/s1/diff", "/api/sessions/s1/diff?summary=1"} {
+		w := getDiff(r, path, "")
+		require.Equal(t, 200, w.Code, w.Body.String())
+		assert.JSONEq(t, `{"files":[]}`, w.Body.String(), path)
+	}
+}
