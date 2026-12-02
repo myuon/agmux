@@ -7,7 +7,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { Modal } from "../ui/Modal";
 import type { StreamDisplayItem, AskUserQuestionItem, BackgroundTaskInfo } from "../../models/stream";
-import { isAgentToolName } from "../../models/stream";
+import { isAgentToolName, streamImageSrc } from "../../models/stream";
 import { toolIcon, toolDescription, toolSubDetail, parseTodoInput } from "../../models/tool";
 import { api } from "../../api/client";
 import { ToolInputView, ToolResultView } from "./ToolInputView";
@@ -338,6 +338,8 @@ export function backgroundTaskStatusLabel(status: string): { label: string; clas
     case "killed":
     case "stopped":
       return { label: "バックグラウンド停止", className: "text-gray-600 bg-gray-100 border-gray-300" };
+    case "dismissed":
+      return { label: "バックグラウンド取り消し", className: "text-gray-600 bg-gray-100 border-gray-300" };
     default:
       return { label: `バックグラウンド ${status}`, className: "text-gray-600 bg-gray-100 border-gray-300" };
   }
@@ -465,7 +467,8 @@ export function ToolCallView({ item, onAnswer, sessionId, pendingPermission, onP
                 {item.resultImages.map((img, i) => (
                   <img
                     key={i}
-                    src={`data:${img.mediaType};base64,${img.data}`}
+                    src={streamImageSrc(img)}
+                    loading="lazy"
                     alt={`result-${i}`}
                     className="max-w-full max-h-96 rounded border border-gray-200"
                   />

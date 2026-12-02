@@ -241,3 +241,47 @@ func TestCreateAutomationAPIError(t *testing.T) {
 		t.Errorf("result text %q should contain API error message", text)
 	}
 }
+
+func TestUpdateAutomationCallsPUTKeepingOtherFields(t *testing.T) {
+	var putMethod, putPath string
+	var putBody map[string]interface{}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			fmt.Fprint(w, `{"id":"atm-1","name":"keep","prompt":"old","triggerType":"cron","triggerValue":"0 9 * * *","projectPath":"/p","enabled":true}`)
+		case http.MethodPut:
+			putMethod, putPath = r.Method, r.URL.Path
+			_ = json.NewDecoder(r.Body).Decode(&putBody)
+			fmt.Fprint(w, `{"id":"atm-1","name":"keep","triggerType":"cron","triggerValue":"0 9 * * *","projectPath":"/p","enabled":true}`)
+		}
+	}))
+	defer backend.Close()
+
+	s := NewServerForHTTP("sess-1", backend.URL)
+	resp := callJSONRPC(t, s, "tools/call", `{"name":"update_automation","arguments":{"id":"atm-1","prompt":"new"}}`)
+	if resp.Error != nil {
+		t.Fatalf("error: %+v", resp.Error)
+	}
+	text, isError := toolResultText(t, resp)
+	if isError || !strings.Contains(text, "atm-1") {
+		t.Fatalf("unexpected result (isError=%v): %s", isError, text)
+	}
+	if putMethod != http.MethodPut || putPath != "/api/automations/atm-1" {
+		t.Errorf("PUT %s %s", putMethod, putPath)
+	}
+	if putBody["prompt"] != "new" || putBody["name"] != "keep" || putBody["triggerValue"] != "0 9 * * *" {
+		t.Errorf("unexpected body: %v", putBody)
+	}
+	if _, ok := putBody["model"]; ok {
+		t.Errorf("model should not be sent when omitted")
+	}
+}
+
+func TestUpdateAutomationRequiresID(t *testing.T) {
+	s := NewServerForHTTP("sess-1", "http://127.0.0.1:1")
+	resp := callJSONRPC(t, s, "tools/call", `{"name":"update_automation","arguments":{"prompt":"x"}}`)
+	if resp.Error == nil {
+		t.Fatal("expected error for missing id")
+	}
+}
