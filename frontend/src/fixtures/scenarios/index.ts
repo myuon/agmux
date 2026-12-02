@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { webFetchNoticeLines } from "./webFetchNotice";
 import { monitorLines } from "./monitor";
 import { scheduleWakeupLines } from "./scheduleWakeup";
 import { writeAliasLines } from "./writeAlias";
@@ -266,6 +267,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Monitor",
     description: "Monitor 起動の結果（モデル向けの指示を除いて要約表示）",
     lines: monitorLines,
+  },
+  {
+    id: "webfetch-notice",
+    type: "stream",
+    label: "WebFetch Notice",
+    description: "WebFetch の本文未取得（HTTP 404）とリダイレクト検出の結果（モデル向け指示を除いて表示）",
+    lines: webFetchNoticeLines,
   },
   {
     id: "send-error",
