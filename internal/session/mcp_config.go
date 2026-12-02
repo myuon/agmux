@@ -16,7 +16,19 @@ type mcpConfig struct {
 type mcpServerEntry struct {
 	Type string `json:"type"`
 	URL  string `json:"url"`
+	// Timeout is Claude Code's per-server MCP timeout in milliseconds.
+	// Without it, Claude Code aborts an HTTP MCP request whose response
+	// headers do not arrive within 60 seconds ("The operation timed out."),
+	// which cuts off tools that block until the user answers (escalate,
+	// request_browser_login, request_secret, ...). Setting it also raises
+	// that first-byte budget to the same value.
+	Timeout int `json:"timeout,omitempty"`
 }
+
+// mcpToolTimeoutMs is the timeout set on the agmux MCP server entry.
+// It equals Claude Code's default per-call tool timeout (1e8 ms, about
+// 27.7 hours), so only the 60-second HTTP first-byte limit changes.
+const mcpToolTimeoutMs = 100_000_000
 
 const defaultSystemPrompt = `あなたはagmuxで管理されているセッションです。以下のルールを守ってください:
 - 新しいタスクに着手するとき、create_goal ツールで currentTask と goal を設定してください
@@ -46,8 +58,9 @@ func writeMCPConfig(sessionID string, apiPort int) (string, error) {
 	cfg := mcpConfig{
 		McpServers: map[string]mcpServerEntry{
 			"agmux": {
-				Type: "http",
-				URL:  fmt.Sprintf("http://localhost:%d/mcp/%s", apiPort, sessionID),
+				Type:    "http",
+				URL:     fmt.Sprintf("http://localhost:%d/mcp/%s", apiPort, sessionID),
+				Timeout: mcpToolTimeoutMs,
 			},
 		},
 	}

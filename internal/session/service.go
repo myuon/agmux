@@ -36,6 +36,9 @@ type SessionService interface {
 
 	// UpdateStatus updates the session status.
 	UpdateStatus(id string, status Status) error
+	// MarkWorkingIfWaitingInput sets the session to working only when it is
+	// waiting_input, and reports whether it changed.
+	MarkWorkingIfWaitingInput(id string) (bool, error)
 	// MarkRead records that the user has seen the session now (#859).
 	MarkRead(id string) error
 	// IsUnread reports whether the session has a completed turn the user has

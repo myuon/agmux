@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 import { HighlightedCode, HighlightedDiff } from "../ui/HighlightedCode";
+import { summarizeMonitorResult } from "../../models/monitor";
+import { summarizeBashBackgroundResult } from "../../models/bashBackground";
+import { summarizeAsyncAgentLaunch } from "../../models/asyncAgent";
 import { langFromPath, parseNumberedLines, type CodeLang } from "../../models/codeView";
-import { formatSendMessageResult } from "../../models/tool";
+import { summarizeScheduleWakeupResult } from "../../models/scheduleWakeup";
+import { isAgentToolName } from "../../models/stream";
+import { formatAgentResultTrailers, formatSendMessageResult, stripSubagentHandback } from "../../models/tool";
 
 const labelClass = "text-gray-400 text-[10px] uppercase tracking-wide";
 
@@ -44,7 +49,7 @@ function isEditLike(v: unknown): v is EditLike {
  * MultiEdit / NotebookEdit). Returns undefined to fall back to the generic view.
  */
 function renderSpecialField(toolName: string, key: string, value: unknown, input: Record<string, unknown>): ReactNode | undefined {
-  const lang = langFromPath(input.file_path ?? input.notebook_path);
+  const lang = langFromPath(input.file_path ?? input.path ?? input.notebook_path);
   switch (toolName) {
     case "Bash":
       if (key === "command" && typeof value === "string") {
@@ -52,7 +57,7 @@ function renderSpecialField(toolName: string, key: string, value: unknown, input
       }
       break;
     case "Write":
-      if (key === "content" && typeof value === "string") {
+      if ((key === "content" || key === "file_text") && typeof value === "string") {
         return <CodeField key={key} name={key}><HighlightedCode code={value} lang={lang} lineNumbers="fromOne" /></CodeField>;
       }
       break;
@@ -120,7 +125,7 @@ export function ToolResultView({ toolName, input, result, isError }: {
   result: string;
   isError?: boolean;
 }) {
-  const filePath = input && typeof input === "object" ? (input as Record<string, unknown>).file_path : undefined;
+  const filePath = input && typeof input === "object" ? ((input as Record<string, unknown>).file_path ?? (input as Record<string, unknown>).path) : undefined;
   const numbered =
     !isError && (toolName === "Read" || toolName === "Edit" || toolName === "MultiEdit" || toolName === "Write")
       ? parseNumberedLines(result)
@@ -141,6 +146,22 @@ export function ToolResultView({ toolName, input, result, isError }: {
       </div>
     );
   }
-  const text = toolName === "SendMessage" ? (formatSendMessageResult(result) ?? result) : result;
+  const monitorSummary = toolName === "Monitor" && !isError ? summarizeMonitorResult(result) : null;
+  if (monitorSummary) return <pre className={plainOutputClass}>{monitorSummary}</pre>;
+  const wakeupSummary = toolName === "ScheduleWakeup" && !isError ? summarizeScheduleWakeupResult(result) : null;
+  if (wakeupSummary) return <pre className={plainOutputClass}>{wakeupSummary}</pre>;
+  const bgSummary = toolName === "Bash" && !isError ? summarizeBashBackgroundResult(result) : null;
+  if (bgSummary) {
+    const output = bgSummary.output.slice(0, 2000);
+    return <pre className={plainOutputClass}>{output ? `${output}\n\n${bgSummary.summary}` : bgSummary.summary}</pre>;
+  }
+  const asyncSummary = isAgentToolName(toolName) ? summarizeAsyncAgentLaunch(result) : null;
+  if (asyncSummary) return <pre className={plainOutputClass}>{asyncSummary}</pre>;
+  // Agent/Task results and SendMessage results that resume a subagent carry the
+  // "[Subagent hand-back]" frame.
+  const hasHandback = isAgentToolName(toolName) || toolName === "SendMessage";
+  // A queued SendMessage result is pure JSON; show just its message.
+  const sendMessageText = toolName === "SendMessage" ? formatSendMessageResult(result) : null;
+  const text = sendMessageText ?? (hasHandback ? formatAgentResultTrailers(stripSubagentHandback(result)) : result);
   return <pre className={plainOutputClass}>{text.slice(0, 2000)}</pre>;
 }
