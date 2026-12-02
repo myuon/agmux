@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { staleReadHintLines } from "./staleReadHint";
 import { fileStateNoteLines } from "./fileStateNote";
 import { webSearchReminderLines } from "./webSearchReminder";
 import { fetchedWebContentLines } from "./fetchedWebContent";
@@ -226,6 +227,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "File State Note",
     description: "Write/Edit 結果末尾のモデル向け注記（file state is current…）を除いて表示",
     lines: fileStateNoteLines,
+  },
+  {
+    id: "stale-read-hint",
+    type: "stream",
+    label: "Stale Read Hint",
+    description: "Bash 結果末尾の「This command modified N file(s) you've previously read」注記（表示しない）",
+    lines: staleReadHintLines,
   },
   {
     id: "send-error",
