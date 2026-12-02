@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
 import { fileStateNoteLines } from "./fileStateNote";
 import { webSearchReminderLines } from "./webSearchReminder";
@@ -234,6 +235,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Stale Read Hint",
     description: "Bash 結果末尾の「This command modified N file(s) you've previously read」注記（表示しない）",
     lines: staleReadHintLines,
+  },
+  {
+    id: "web-fetch-note",
+    type: "stream",
+    label: "WebFetch Truncation Note",
+    description: "末尾に [WebFetch note: …] が付いた途中までの WebFetch 結果（呼び直しの指示を除いて表示）",
+    lines: webFetchNoteLines,
   },
   {
     id: "send-error",

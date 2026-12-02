@@ -542,6 +542,21 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// Claude Code appends a model-facing note to truncated WebFetch results:
+// "[WebFetch note: this page's text is N characters long and the answer above covers only
+// characters A to B; the final R were not read — to read on, call WebFetch again with the same url and offset: B.]"
+// Keep the "only partially read" information but drop the instruction to call WebFetch again.
+const WEB_FETCH_NOTE_RE =
+  /\n*\[WebFetch note: this page's text is (\d+) characters long and the answer above covers only characters (\d+) to (\d+); the final (\d+) were not read — to read on, call WebFetch again with the same url and offset: \d+\.\]\s*$/;
+export function rewriteWebFetchNote(result: string): string {
+  const m = result.match(WEB_FETCH_NOTE_RE);
+  if (!m) return result;
+  const [, total, from, to, rest] = m;
+  const body = result.slice(0, m.index).trimEnd();
+  const note = `（ページ全体 ${total} 文字のうち ${from}〜${to} 文字目までを読んだ結果。残り ${rest} 文字は未読）`;
+  return body ? `${body}\n\n${note}` : note;
+}
+
 // Claude Code appends a model-facing hint to Bash results when the command
 // changed files the model had read before, e.g.
 // "[This command modified 1 file you've previously read: a.ts. Call Read before editing.]".
@@ -599,7 +614,7 @@ export function stripSystemReminderTag(result: string): string {
 // Each step only touches a known exact tag or sentence at the start/end.
 function cleanToolResultText(result: string): string {
   const unwrapped = stripToolUseErrorTag(stripPersistedOutputTag(stripSystemReminderTag(result)));
-  return stripStaleReadHint(stripFileStateNote(stripWebSearchReminder(stripFetchedWebContentTag(unwrapped))));
+  return rewriteWebFetchNote(stripStaleReadHint(stripFileStateNote(stripWebSearchReminder(stripFetchedWebContentTag(unwrapped)))));
 }
 
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
