@@ -79,6 +79,8 @@ type rawStreamLine struct {
 	TaskID          string                 `json:"task_id"`
 	TaskType        string                 `json:"task_type"`
 	OwnedBySubagent bool                   `json:"owned_by_subagent"`
+	SpawnDepth      int                    `json:"spawn_depth"`
+	ParentTaskID    string                 `json:"parent_task_id"`
 	AgentID         string                 `json:"agent_id"`
 	ToolUse         string                 `json:"tool_use_id"`
 	Desc            string                 `json:"description"`
@@ -113,6 +115,12 @@ func (s *BackgroundTaskStore) ApplyLine(sessionID string, line []byte) error {
 	var ev rawStreamLine
 	if err := json.Unmarshal(line, &ev); err != nil {
 		return nil
+	}
+	// A subagent spawned by another subagent (spawn_depth >= 2) carries
+	// parent_task_id instead of owned_by_subagent, but it is equally not
+	// the main agent's task.
+	if isNestedSubagentTask(ev.SpawnDepth, ev.ParentTaskID) {
+		ev.OwnedBySubagent = true
 	}
 
 	// Serialize to make read-modify-write of a task row race-free when
@@ -621,6 +629,13 @@ func (s *BackgroundTaskStore) deleteTask(sessionID, taskID string) error {
 	// delayed task_progress arriving after task_notification cannot resurrect
 	// the task via upsertTask's INSERT path (which guards on dismissed_at IS NULL).
 	return s.Dismiss(sessionID, taskID)
+}
+
+// isNestedSubagentTask reports whether a task_* event belongs to a subagent
+// launched from inside another subagent. The CLI marks such tasks with
+// spawn_depth >= 2 and parent_task_id rather than owned_by_subagent.
+func isNestedSubagentTask(spawnDepth int, parentTaskID string) bool {
+	return spawnDepth >= 2 || parentTaskID != ""
 }
 
 func boolToInt(b bool) int {
