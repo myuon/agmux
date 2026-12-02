@@ -47,4 +47,26 @@ export const toolUseErrorLines = [
       ],
     },
   },
+  {
+    type: "assistant",
+    message: {
+      role: "assistant",
+      content: [{ type: "tool_use", id: "toolu_err_3", name: "Monitor", input: { command: "tail -f sa8r.log" } }],
+    },
+  },
+  {
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_err_3",
+          is_error: true,
+          content:
+            "<tool_use_error>InputValidationError: Monitor failed due to the following issue:\nThe required parameter `description` is missing\n\nThis tool's schema was not sent to the API — it was not in the discovered-tool set derived from message history. Load the tool first: call ToolSearch with query \"select:Monitor\", then retry this call. For reference, this tool's input schema is: {\"type\":\"object\",\"properties\":{\"description\":{\"type\":\"string\"},\"command\":{\"type\":\"string\"}},\"required\":[\"description\"]}</tool_use_error>",
+        },
+      ],
+    },
+  },
 ];

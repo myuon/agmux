@@ -581,7 +581,17 @@ function isProviderCoLocatedTools(provider?: string): boolean {
 // (e.g. "No such tool available", blocked commands). Show only the inner text.
 export function stripToolUseErrorTag(result: string): string {
   const m = result.match(/^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/);
-  return m ? m[1] : result;
+  return m ? stripUnloadedToolSchemaNote(m[1]) : result;
+}
+
+// When a deferred tool is called before being loaded via ToolSearch, Claude Code
+// appends a model-facing explanation and the full input schema JSON after the
+// actual validation error. Keep only the error and replace the rest with a short note.
+const UNLOADED_TOOL_SCHEMA_NOTE = "\n\nThis tool's schema was not sent to the API";
+function stripUnloadedToolSchemaNote(text: string): string {
+  const idx = text.indexOf(UNLOADED_TOOL_SCHEMA_NOTE);
+  if (idx < 0) return text;
+  return `${text.slice(0, idx)}\n\n（ツールのスキーマが未ロードのまま呼び出されました）`;
 }
 
 // Claude Code appends a model-facing note to truncated WebFetch results:
