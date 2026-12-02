@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { HighlightedCode, HighlightedDiff } from "../ui/HighlightedCode";
+import { summarizeAsyncAgentLaunch } from "../../models/asyncAgent";
 import { langFromPath, parseNumberedLines, type CodeLang } from "../../models/codeView";
 import { isAgentToolName } from "../../models/stream";
 import { stripSubagentHandback } from "../../models/tool";
@@ -142,6 +143,8 @@ export function ToolResultView({ toolName, input, result, isError }: {
       </div>
     );
   }
+  const asyncSummary = isAgentToolName(toolName) ? summarizeAsyncAgentLaunch(result) : null;
+  if (asyncSummary) return <pre className={plainOutputClass}>{asyncSummary}</pre>;
   const text = isAgentToolName(toolName) ? stripSubagentHandback(result) : result;
   return <pre className={plainOutputClass}>{text.slice(0, 2000)}</pre>;
 }
