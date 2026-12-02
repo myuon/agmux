@@ -3,6 +3,7 @@ import { FileDiff } from "lucide-react";
 import { Modal } from "../ui/Modal";
 import { FileCodeViewer } from "../ui/FileCodeViewer";
 import type { DiffFile } from "../../api/client";
+import { useSessionDiff } from "../../hooks/useSessionDiff";
 
 const statusBadgeColor: Record<string, string> = {
   M: "bg-yellow-100 text-yellow-800",
@@ -12,12 +13,20 @@ const statusBadgeColor: Record<string, string> = {
   "?": "bg-gray-100 text-gray-600",
 };
 
-export function DiffDropdown({ files }: { files: DiffFile[] }) {
+/**
+ * Badge with the changed-file count; clicking opens the diff modal.
+ * `files` is the cheap summary (path + status) used for the badge. With
+ * `sessionId`, the full diff is fetched and polled only while the modal is
+ * open; without it (previews), `files` must already carry the diff text.
+ */
+export function DiffDropdown({ files, sessionId }: { files: DiffFile[]; sessionId?: string }) {
   const [open, setOpen] = useState(false);
+  const fullFiles = useSessionDiff(sessionId, open);
+  const shownFiles = sessionId ? fullFiles : files;
 
   if (files.length === 0) return null;
 
-  const statusMap = new Map(files.map((f) => [f.path, f.status]));
+  const statusMap = new Map((shownFiles ?? files).map((f) => [f.path, f.status]));
 
   return (
     <>
@@ -34,8 +43,11 @@ export function DiffDropdown({ files }: { files: DiffFile[] }) {
         onClose={() => setOpen(false)}
         title={<span className="flex items-center gap-2"><FileDiff className="w-4 h-4 text-orange-500" />Changes ({files.length} files)</span>}
       >
+        {shownFiles === null ? (
+          <div className="text-sm text-gray-500 p-4">Loading diff…</div>
+        ) : (
         <FileCodeViewer
-          files={files.map((f) => ({ name: f.path, content: f.diff || "" }))}
+          files={shownFiles.map((f) => ({ name: f.path, content: f.diff || "" }))}
           fileHeaderExtra={(file) => {
             const status = statusMap.get(file.name) || "?";
             return (
@@ -62,6 +74,7 @@ export function DiffDropdown({ files }: { files: DiffFile[] }) {
             </span>
           )}
         />
+        )}
       </Modal>
     </>
   );

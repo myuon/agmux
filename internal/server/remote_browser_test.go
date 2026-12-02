@@ -18,6 +18,10 @@ import (
 type fakeRB struct {
 	running bool
 	stops   int
+	// primary maps session -> agent tab for PrimaryAgentTab.
+	primary map[string]string
+	// attached records AttachAgentTab calls as "session/target".
+	attached []string
 }
 
 func (f *fakeRB) Start(ctx context.Context) (browser.Status, error) {
@@ -38,6 +42,16 @@ func (f *fakeRB) UserTab(ctx context.Context) (*browser.UserTab, error) {
 func (f *fakeRB) AgentTab(ctx context.Context, key string) (browser.AgentTab, error) {
 	return browser.AgentTab{}, context.Canceled
 }
+func (f *fakeRB) PrimaryAgentTab(ctx context.Context, key string) (string, error) {
+	if id, ok := f.primary[key]; ok {
+		return id, nil
+	}
+	return "", browser.ErrNoAgentTab
+}
+func (f *fakeRB) AttachAgentTab(ctx context.Context, key, targetID string) (*browser.UserTab, error) {
+	f.attached = append(f.attached, key+"/"+targetID)
+	return nil, browser.ErrNoAgentTab
+}
 func (f *fakeRB) CloseAgentTab(ctx context.Context, key string) error { return nil }
 func (f *fakeRB) ServeAgentCDP(ctx context.Context, key string, c *websocket.Conn) error {
 	return nil
@@ -45,7 +59,11 @@ func (f *fakeRB) ServeAgentCDP(ctx context.Context, key string, c *websocket.Con
 func (f *fakeRB) Shutdown(ctx context.Context) {}
 
 func newRBHandler(dev bool, rb RemoteBrowser) http.Handler {
-	s := &Server{devMode: dev, logger: slog.New(slog.NewTextHandler(io.Discard, nil)), remoteBrowser: rb}
+	return newRBHandlerWith(dev, rb, NewEscalationStore())
+}
+
+func newRBHandlerWith(dev bool, rb RemoteBrowser, es *EscalationStore) http.Handler {
+	s := &Server{devMode: dev, logger: slog.New(slog.NewTextHandler(io.Discard, nil)), remoteBrowser: rb, escalations: es}
 	r := chi.NewRouter()
 	r.Route("/api", func(r chi.Router) { s.mountRemoteBrowser(r) })
 	return r
