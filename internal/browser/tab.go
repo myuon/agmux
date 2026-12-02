@@ -59,6 +59,10 @@ type UserTab struct {
 	targetID string
 	cdp      *cdpClient
 	logger   *slog.Logger
+	// handoff marks a controller attached to an agent's tab for a handoff
+	// (see Manager.AttachAgentTab): the tab is never reloaded on the
+	// controller's own initiative (viewport changes are ignored).
+	handoff bool
 
 	mu        sync.Mutex
 	subs      map[*Subscription]struct{}
@@ -82,6 +86,12 @@ type UserTab struct {
 	callFn func(ctx context.Context, method string, params any) (json.RawMessage, error)
 }
 
+// newUserTab opens a page-level CDP session to targetID and returns the
+// screencast/input controller for it. The controller works for any page
+// target: the dedicated user tab, or an agent's tab attached for a handoff.
+// Closing it only drops this CDP session; the tab itself stays open, and
+// everything this session enabled (screencast, focus emulation, viewport
+// emulation) is scoped to it and disappears with it.
 func newUserTab(ctx context.Context, port int, targetID string, logger *slog.Logger) (*UserTab, error) {
 	t := &UserTab{targetID: targetID, logger: logger, subs: map[*Subscription]struct{}{}}
 	wsURL := fmt.Sprintf("ws://127.0.0.1:%d/devtools/page/%s", port, targetID)
@@ -102,6 +112,9 @@ func newUserTab(ctx context.Context, port int, targetID string, logger *slog.Log
 	}()
 	return t, nil
 }
+
+// IsHandoff reports whether this controller is attached to an agent's tab.
+func (t *UserTab) IsHandoff() bool { return t.handoff }
 
 // TargetID returns the CDP target id.
 func (t *UserTab) TargetID() string { return t.targetID }
@@ -347,6 +360,11 @@ func (t *UserTab) HandleInput(ctx context.Context, m InputMessage) error {
 		_, err := t.cdp.Call(ctx, "Page.reload", nil)
 		return err
 	case "viewport":
+		if t.handoff {
+			// A mode change reloads the page, which would throw away what
+			// the agent entered. The client scales the frame instead.
+			return nil
+		}
 		return t.SetViewport(ctx, m.Mode, m.Height)
 	}
 	return fmt.Errorf("%w: unknown type", ErrInvalidInput)
