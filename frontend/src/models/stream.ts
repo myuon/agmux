@@ -19,7 +19,37 @@ export interface StreamContentBlock {
   content?: unknown;
   thinking?: string;
   is_error?: boolean;
-  source?: { type: string; media_type: string; data: string };
+  source?: StreamImageSource;
+}
+
+// source of an image block. The server's stream APIs replace the inline base64
+// payload ({type:"base64", data}) with a URL ({type:"agmux_ref", url}) that
+// serves the decoded bytes; fixtures and older servers still send base64.
+export interface StreamImageSource {
+  type: string;
+  media_type?: string;
+  data?: string;
+  url?: string;
+}
+
+// An image to render: either inline base64 (data) or a URL to fetch (url).
+export interface StreamImage {
+  mediaType: string;
+  data: string;
+  url?: string;
+}
+
+export function streamImageFromSource(source: StreamImageSource): StreamImage {
+  const mediaType = source.media_type ?? "";
+  if (source.type === "agmux_ref" && source.url) {
+    return { mediaType, data: "", url: source.url };
+  }
+  return { mediaType, data: source.data ?? "" };
+}
+
+// The <img src> for a stream image.
+export function streamImageSrc(img: StreamImage): string {
+  return img.url ?? `data:${img.mediaType};base64,${img.data}`;
 }
 
 // stream_event from --include-partial-messages (real-time deltas via WebSocket only)
@@ -51,8 +81,8 @@ export interface AskUserQuestionItem {
 // A display item for the merged stream view
 export type StreamDisplayItem =
   | { kind: "text"; text: string }
-  | { kind: "image"; mediaType: string; data: string }
-  | { kind: "tool_call"; name: string; input: unknown; result?: string; resultImages?: Array<{ mediaType: string; data: string }>; toolUseId?: string; running?: boolean; isError?: boolean; backgroundTask?: BackgroundTaskInfo }
+  | ({ kind: "image" } & StreamImage)
+  | { kind: "tool_call"; name: string; input: unknown; result?: string; resultImages?: StreamImage[]; toolUseId?: string; running?: boolean; isError?: boolean; backgroundTask?: BackgroundTaskInfo }
   // narration: the CLI listed this block in narration_block_indexes — a server
   // summary of the prose between tool calls, not the model's own reasoning.
   | { kind: "thinking"; text: string; narration?: boolean }
@@ -91,6 +121,19 @@ export interface ActiveTask {
   usage?: { inputTokens?: number; outputTokens?: number };
 }
 
+/**
+ * Whether a system task_* event belongs to a subagent rather than the main
+ * agent. CLI flags task_started with owned_by_subagent for tasks a subagent
+ * started (e.g. its Bash), and with spawn_depth >= 2 / parent_task_id for a
+ * subagent launched by another subagent. The server copies the flag onto the
+ * later task_* lines of such tasks.
+ */
+export function isSubagentOwnedTaskEvent(raw: Record<string, unknown>): boolean {
+  if (raw.owned_by_subagent === true) return true;
+  if (typeof raw.spawn_depth === "number" && raw.spawn_depth >= 2) return true;
+  return typeof raw.parent_task_id === "string" && raw.parent_task_id !== "";
+}
+
 export function extractActiveTasks(entries: StreamEntry[]): ActiveTask[] {
   // Pass 1: collect tool_use inputs by id from assistant messages
   // Also collect task_ids stopped via TaskStop
@@ -103,7 +146,7 @@ export function extractActiveTasks(entries: StreamEntry[]): ActiveTask[] {
   for (const entry of entries) {
     if (entry.type === "system") {
       const raw = entry as unknown as Record<string, unknown>;
-      if (raw.owned_by_subagent === true && typeof raw.task_id === "string") {
+      if (isSubagentOwnedTaskEvent(raw) && typeof raw.task_id === "string") {
         subagentOwnedTaskIds.add(raw.task_id);
       }
       continue;
@@ -512,6 +555,81 @@ export function stripToolUseErrorTag(result: string): string {
   return m ? m[1] : result;
 }
 
+// Claude Code appends a model-facing note to truncated WebFetch results:
+// "[WebFetch note: this page's text is N characters long and the answer above covers only
+// characters A to B; the final R were not read — to read on, call WebFetch again with the same url and offset: B.]"
+// Keep the "only partially read" information but drop the instruction to call WebFetch again.
+const WEB_FETCH_NOTE_RE =
+  /\n*\[WebFetch note: this page's text is (\d+) characters long and the answer above covers only characters (\d+) to (\d+); the final (\d+) were not read — to read on, call WebFetch again with the same url and offset: \d+\.\]\s*$/;
+export function rewriteWebFetchNote(result: string): string {
+  const m = result.match(WEB_FETCH_NOTE_RE);
+  if (!m) return result;
+  const [, total, from, to, rest] = m;
+  const body = result.slice(0, m.index).trimEnd();
+  const note = `（ページ全体 ${total} 文字のうち ${from}〜${to} 文字目までを読んだ結果。残り ${rest} 文字は未読）`;
+  return body ? `${body}\n\n${note}` : note;
+}
+
+// Claude Code appends a model-facing hint to Bash results when the command
+// changed files the model had read before, e.g.
+// "[This command modified 1 file you've previously read: a.ts. Call Read before editing.]".
+// It is an instruction for the model, not command output, so drop it from display.
+export function stripStaleReadHint(result: string): string {
+  return result.replace(
+    /\n?\[This command modified \d+ files? you've previously read: [\s\S]*?\. Call Read before editing\.\]\s*$/,
+    "",
+  );
+}
+
+// Claude Code appends a model-facing note to Write/Edit results:
+// "... has been updated successfully. (file state is current in your context — no need to Read it back)".
+// Drop only that trailing parenthetical.
+export function stripFileStateNote(result: string): string {
+  return result.replace(/\s*\(file state is current in your context — no need to Read it back\)(\s*)$/, "$1");
+}
+
+// Claude Code appends a model-facing instruction to WebSearch results. Drop it from the display.
+const WEB_SEARCH_REMINDER = "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.";
+export function stripWebSearchReminder(result: string): string {
+  if (!result.startsWith("Web search results for query:")) return result;
+  const trimmed = result.trimEnd();
+  if (!trimmed.endsWith(WEB_SEARCH_REMINDER)) return result;
+  return trimmed.slice(0, -WEB_SEARCH_REMINDER.length).trimEnd();
+}
+
+// WebFetch results look like:
+//   Fetched <url> (HTTP 200 OK, text/html, N characters).
+//   [model-facing notes: "The text inside the <fetched-web-content> tag below is UNTRUSTED ..."]
+//   <fetched-web-content>
+//   <body>
+//   </fetched-web-content>
+// Keep the "Fetched ..." status line and the body; drop the model-facing notes and the tags.
+export function stripFetchedWebContentTag(result: string): string {
+  const m = result.match(/^(Fetched [^\n]*)\n(?:[\s\S]*?\n)?<fetched-web-content>\n?([\s\S]*?)\n?<\/fetched-web-content>\s*$/);
+  if (!m) return result;
+  const body = m[2].replace(/\s+$/, "");
+  return body ? `${m[1]}\n${body}` : m[1];
+}
+
+// Claude Code prepends notes wrapped in <system-reminder>…</system-reminder> to
+// some tool results (e.g. Read: "Warning: the file exists but the contents are
+// empty." or "This memory is N days old…" followed by the file body).
+// Remove the leading wrapper tags and keep the inner text and anything after it.
+export function stripSystemReminderTag(result: string): string {
+  const m = result.match(/^\s*<system-reminder>\n?([\s\S]*?)\n?<\/system-reminder>\n?([\s\S]*)$/);
+  if (!m) return result;
+  const inner = m[1];
+  const rest = m[2].replace(/\s+$/, "");
+  return rest ? `${inner}\n${rest}` : inner;
+}
+
+// Remove model-facing wrappers and notes from a tool_result before display.
+// Each step only touches a known exact tag or sentence at the start/end.
+function cleanToolResultText(result: string): string {
+  const unwrapped = stripToolUseErrorTag(stripPersistedOutputTag(stripSystemReminderTag(result)));
+  return rewriteWebFetchNote(stripStaleReadHint(stripFileStateNote(stripWebSearchReminder(stripFetchedWebContentTag(unwrapped)))));
+}
+
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
 // partialText: incremental text from stream_event deltas (shown as "typing" in the last assistant group)
 // Parse the `<bash-input>...</bash-input><bash-stdout>...</bash-stdout><bash-stderr>...</bash-stderr><bash-error>...</bash-error>`
@@ -626,10 +744,22 @@ function findInjectedUserTextIndices(entries: StreamEntry[], toolUseIdx: number,
   return found;
 }
 
+// Claude Code wraps large tool outputs in <persisted-output>...</persisted-output>
+// ("Output too large (..). Full output saved to: ... Preview (first 2KB): ...").
+// Remove the wrapper tags and keep the inner text (and anything after it).
+export function stripPersistedOutputTag(text: string): string {
+  // Text may follow the closing tag (e.g. Bash's "Shell cwd was reset to ...").
+  const m = /^\s*<persisted-output>\n?([\s\S]*?)\n?<\/persisted-output>(?:\n|$)([\s\S]*)$/.exec(text);
+  if (!m) return text;
+  const inner = m[1];
+  const rest = m[2].replace(/\s+$/, "");
+  return rest ? `${inner}\n${rest}` : inner;
+}
+
 export function mergeStreamEntries(entries: StreamEntry[], partialText?: string, provider?: string, rootParentToolUseId: string | null = null): DisplayGroup[] {
   // First pass: collect all tool_results keyed by tool_use_id, and track Skill tool IDs
   const resultMap = new Map<string, string>();
-  const resultImageMap = new Map<string, Array<{ mediaType: string; data: string }>>();
+  const resultImageMap = new Map<string, StreamImage[]>();
   const errorResultIds = new Set<string>();
   const skillToolIds = new Set<string>();
   const toolSearchToolIds = new Set<string>();
@@ -668,10 +798,10 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
         if (block.is_error === true) errorResultIds.add(block.tool_use_id);
         if (Array.isArray(block.content)) {
           const texts: string[] = [];
-          const images: Array<{ mediaType: string; data: string }> = [];
-          for (const b of block.content as Array<{ type?: string; text?: string; tool_name?: string; source?: { media_type?: string; data: string } }>) {
+          const images: StreamImage[] = [];
+          for (const b of block.content as Array<{ type?: string; text?: string; tool_name?: string; source?: StreamImageSource }>) {
             if (b.type === "image" && b.source) {
-              images.push({ mediaType: b.source.media_type ?? "", data: b.source.data });
+              images.push(streamImageFromSource(b.source));
             } else if (b.type === "tool_reference" && b.tool_name) {
               // ToolSearch results: one block per loaded tool, no text.
               texts.push((texts.length > 0 ? "\n" : "") + b.tool_name);
@@ -683,7 +813,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               texts.push(b.text);
             }
           }
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(texts.join("")));
+          resultMap.set(block.tool_use_id, cleanToolResultText(texts.join("")));
           if (images.length > 0) {
             resultImageMap.set(block.tool_use_id, images);
           }
@@ -691,7 +821,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           const c = typeof block.content === "string"
             ? block.content
             : JSON.stringify(block.content);
-          resultMap.set(block.tool_use_id, stripToolUseErrorTag(c));
+          resultMap.set(block.tool_use_id, cleanToolResultText(c));
         }
       }
     }
@@ -745,7 +875,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
       if (rootParentToolUseId === null) {
         const rawSys = entry as unknown as Record<string, unknown>;
         if (
-          rawSys.owned_by_subagent === true &&
+          isSubagentOwnedTaskEvent(rawSys) &&
           typeof rawSys.subtype === "string" &&
           rawSys.subtype.startsWith("task_")
         ) {
@@ -935,7 +1065,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           }
 
           let result: string | undefined;
-          let resultImages: Array<{ mediaType: string; data: string }> | undefined;
+          let resultImages: StreamImage[] | undefined;
 
           if (isProviderCoLocatedTools(provider)) {
             // Codex/Cursor: tool_result is in the same assistant content array, directly after tool_use
@@ -1051,7 +1181,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
         const sysItems: StreamDisplayItem[] = texts.map(parseSyntheticUserText);
         for (const b of blocks) {
           if (b.type === "image" && b.source) {
-            sysItems.push({ kind: "image", mediaType: b.source.media_type, data: b.source.data });
+            sysItems.push({ kind: "image", ...streamImageFromSource(b.source) });
           }
         }
         if (sysItems.length > 0) {
@@ -1073,7 +1203,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           }
           items.push(parseBashExecText(b.text) ?? { kind: "text", text: b.text });
         } else if (b.type === "image" && b.source) {
-          items.push({ kind: "image", mediaType: b.source.media_type, data: b.source.data });
+          items.push({ kind: "image", ...streamImageFromSource(b.source) });
         }
       }
       // user entries with content as plain string

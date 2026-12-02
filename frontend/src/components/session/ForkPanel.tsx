@@ -8,6 +8,9 @@ import { StreamOutputView } from "./StreamOutputView";
 import { useWebSocket, useStreamSubscription } from "../../hooks/useWebSocket";
 import { useVisibleInterval } from "../../hooks/usePageVisible";
 
+// Lines loaded for a fork's timeline (no older-history paging here).
+const FORK_STREAM_LIMIT = 200;
+
 function ForkStreamPanel({ fork }: { fork: Session }) {
   const [streamLines, setStreamLines] = useState<unknown[]>([]);
   const [partialText, setPartialText] = useState("");
@@ -18,7 +21,8 @@ function ForkStreamPanel({ fork }: { fork: Session }) {
   const cursorRef = useRef<number | null>(null);
 
   useEffect(() => {
-    api.getStreamOutput(fork.id).then((r) => {
+    // The fork panel has no older-history paging, so keep a larger tail.
+    api.getStreamOutput(fork.id, FORK_STREAM_LIMIT).then((r) => {
       setStreamLines(r.lines);
       cursorRef.current = r.total;
     }).catch(() => {});
@@ -66,7 +70,7 @@ function ForkStreamPanel({ fork }: { fork: Session }) {
       if (data.sessionIds?.includes(fork.id) && cursor !== null) {
         api.getStreamOutputDelta(fork.id, cursor).then((r) => {
           if (r.total < cursor) {
-            return api.getStreamOutput(fork.id).then((full) => {
+            return api.getStreamOutput(fork.id, FORK_STREAM_LIMIT).then((full) => {
               setStreamLines(full.lines);
               cursorRef.current = full.total;
             });
