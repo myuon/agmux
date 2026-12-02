@@ -112,6 +112,28 @@ func (a *automationAPI) create(req automationCreateRequest) (*automation.Automat
 	return &created, nil
 }
 
+func (a *automationAPI) get(id string) (*automation.Automation, error) {
+	var got automation.Automation
+	if err := a.do(http.MethodGet, "/api/automations/"+id, nil, &got); err != nil {
+		return nil, err
+	}
+	return &got, nil
+}
+
+// update applies patch to the automation, keeping its ID. The current value
+// is fetched first because PUT replaces the required fields.
+func (a *automationAPI) update(id string, patch automation.Patch) (*automation.Automation, error) {
+	cur, err := a.get(id)
+	if err != nil {
+		return nil, err
+	}
+	var updated automation.Automation
+	if err := a.do(http.MethodPut, "/api/automations/"+id, patch.Body(*cur), &updated); err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
 func (a *automationAPI) setEnabled(id string, enabled bool) (*automation.Automation, error) {
 	var updated automation.Automation
 	body := map[string]bool{"enabled": enabled}
@@ -167,6 +189,7 @@ func automationCmd() *cobra.Command {
 
 	cmd.AddCommand(automationListCmd())
 	cmd.AddCommand(automationCreateCmd())
+	cmd.AddCommand(automationUpdateCmd())
 	cmd.AddCommand(automationEnableCmd())
 	cmd.AddCommand(automationDisableCmd())
 	cmd.AddCommand(automationDeleteCmd())
@@ -329,6 +352,144 @@ If --project is omitted, the automation runs in the controller area.`,
 	cmd.Flags().BoolVar(&disabled, "disabled", false, "Create the automation in disabled state")
 
 	return cmd
+}
+
+// buildAutomationPatch turns the flags the user actually set into a Patch.
+func buildAutomationPatch(cmd *cobra.Command, in io.Reader) (automation.Patch, error) {
+	var p automation.Patch
+	f := cmd.Flags()
+	getS := func(n string) *string {
+		if !f.Changed(n) {
+			return nil
+		}
+		v, _ := f.GetString(n)
+		return &v
+	}
+	p.Name = getS("name")
+	p.Prompt = getS("prompt")
+	p.Model = getS("model")
+	p.Until = getS("until")
+	p.WatchMetric = getS("watch-metric")
+	p.WatchDirection = getS("watch-direction")
+	p.ProjectPath = getS("project")
+	if p.ProjectPath != nil && *p.ProjectPath != "" {
+		abs, err := filepath.Abs(*p.ProjectPath)
+		if err != nil {
+			return p, fmt.Errorf("resolve project path: %w", err)
+		}
+		p.ProjectPath = &abs
+	}
+	if f.Changed("max-runs") {
+		v, _ := f.GetInt("max-runs")
+		p.MaxRuns = &v
+	}
+	if f.Changed("watch-target") {
+		v, _ := f.GetFloat64("watch-target")
+		p.WatchTarget = &v
+	}
+	if f.Changed("prompt-file") {
+		if p.Prompt != nil {
+			return p, fmt.Errorf("--prompt and --prompt-file cannot be used together")
+		}
+		path, _ := f.GetString("prompt-file")
+		var data []byte
+		var err error
+		if path == "-" {
+			data, err = io.ReadAll(in)
+		} else {
+			data, err = os.ReadFile(path)
+		}
+		if err != nil {
+			return p, fmt.Errorf("read prompt file: %w", err)
+		}
+		s := string(data)
+		p.Prompt = &s
+	}
+	n := 0
+	set := func(t, v string) {
+		n++
+		p.TriggerType, p.TriggerValue = &t, &v
+	}
+	if f.Changed("interval") {
+		v, _ := f.GetString("interval")
+		set(string(automation.TriggerInterval), v)
+	}
+	if f.Changed("cron") {
+		v, _ := f.GetString("cron")
+		set(string(automation.TriggerCron), v)
+	}
+	if q, _ := f.GetBool("queue"); q {
+		v, _ := f.GetString("queue-wait")
+		set(string(automation.TriggerQueue), v)
+	} else if f.Changed("queue-wait") {
+		return p, fmt.Errorf("--queue-wait requires --queue")
+	}
+	if n > 1 {
+		return p, fmt.Errorf("specify at most one of --interval, --cron or --queue")
+	}
+	return p, nil
+}
+
+func automationUpdateCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "update <id>",
+		Short: "Update an automation in place (the ID is kept)",
+		Long: `Update an existing automation without recreating it, so its ID, run history and tasks are kept.
+Only the flags you pass are changed; everything else keeps its stored value.
+Use --prompt-file <path> to read a long prompt from a file ("-" reads standard input).
+To change the trigger, pass exactly one of --interval, --cron or --queue.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			patch, err := buildAutomationPatch(cmd, cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			api, err := newAutomationAPI()
+			if err != nil {
+				return err
+			}
+			id, err := api.resolveAutomationID(args[0])
+			if err != nil {
+				return err
+			}
+			updated, err := api.update(id, patch)
+			if err != nil {
+				return err
+			}
+			printAutomation(updated)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.String("name", "", "New automation name")
+	f.StringP("prompt", "m", "", "New prompt")
+	f.String("prompt-file", "", "Read the new prompt from this file (\"-\" for stdin)")
+	f.String("interval", "", "Change trigger to a fixed interval (Go duration)")
+	f.String("cron", "", "Change trigger to a cron schedule (5-field expression)")
+	f.Bool("queue", false, "Change trigger to queue (requires experimental feature loops)")
+	f.String("queue-wait", "", "With --queue: wait time after the previous run ends")
+	f.Int("max-runs", 0, "Disable automatically after this many successful runs (0 = unlimited)")
+	f.String("until", "", "Disable automatically after this time (RFC3339; \"\" clears)")
+	f.String("watch-metric", "", "Metric key to watch for stagnation (\"\" clears)")
+	f.String("watch-direction", "", "higher or lower")
+	f.Float64("watch-target", 0, "Goal value of --watch-metric")
+	f.StringP("project", "p", "", "Project directory path (\"\" = controller area)")
+	f.String("model", "", "Model for the created session (\"\" = provider default)")
+	return cmd
+}
+
+func printAutomation(a *automation.Automation) {
+	project := a.ProjectPath
+	if project == "" {
+		project = "(controller)"
+	}
+	model := a.Model
+	if model == "" {
+		model = "(default)"
+	}
+	fmt.Printf("Updated automation: %s (id: %s)\n", a.Name, a.ID)
+	fmt.Printf("  trigger: %s\n  project: %s\n  model: %s\n  enabled: %v\n  prompt: %s\n",
+		formatTrigger(*a), project, model, a.Enabled, a.Prompt)
 }
 
 func automationEnableCmd() *cobra.Command {

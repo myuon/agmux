@@ -101,14 +101,24 @@ func TestArtifactDataServesFreshContent(t *testing.T) {
 	require.Equal(t, 200, r.Code)
 	assert.Equal(t, `{"v":1}`, r.Body.String())
 	assert.Equal(t, "application/json; charset=utf-8", r.Header().Get("Content-Type"))
-	assert.Equal(t, "no-store", r.Header().Get("Cache-Control"))
+	assert.Equal(t, "private, no-cache", r.Header().Get("Cache-Control"))
+	etag := r.Header().Get("ETag")
+	require.NotEmpty(t, etag)
 	assert.Equal(t, "nosniff", r.Header().Get("X-Content-Type-Options"))
+	// Unchanged → 304.
+	nm := e.get("GET", url, map[string]string{"Origin": "null", "If-None-Match": etag})
+	assert.Equal(t, http.StatusNotModified, nm.Code)
+	assert.Empty(t, nm.Body.String())
 	assert.Equal(t, "null", r.Header().Get("Access-Control-Allow-Origin"))
 	assert.Empty(t, r.Header().Get("Access-Control-Allow-Credentials"))
 
 	// Edited on disk → next GET returns the new content.
 	e.write(t, f, `{"v":2}`)
 	r = e.get("GET", url, nil)
+	require.Equal(t, 200, r.Code)
+	assert.Equal(t, `{"v":2}`, r.Body.String())
+	// The old ETag no longer matches, so the data never goes stale.
+	r = e.get("GET", url, map[string]string{"If-None-Match": etag})
 	require.Equal(t, 200, r.Code)
 	assert.Equal(t, `{"v":2}`, r.Body.String())
 	assert.Empty(t, r.Header().Get("Access-Control-Allow-Origin"), "no CORS header for other origins")
