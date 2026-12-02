@@ -3,6 +3,7 @@ import { HighlightedCode, HighlightedDiff } from "../ui/HighlightedCode";
 import { summarizeBashBackgroundResult } from "../../models/bashBackground";
 import { summarizeAsyncAgentLaunch } from "../../models/asyncAgent";
 import { langFromPath, parseNumberedLines, type CodeLang } from "../../models/codeView";
+import { summarizeScheduleWakeupResult } from "../../models/scheduleWakeup";
 import { isAgentToolName } from "../../models/stream";
 import { stripSubagentHandback } from "../../models/tool";
 
@@ -144,6 +145,8 @@ export function ToolResultView({ toolName, input, result, isError }: {
       </div>
     );
   }
+  const wakeupSummary = toolName === "ScheduleWakeup" && !isError ? summarizeScheduleWakeupResult(result) : null;
+  if (wakeupSummary) return <pre className={plainOutputClass}>{wakeupSummary}</pre>;
   const bgSummary = toolName === "Bash" && !isError ? summarizeBashBackgroundResult(result) : null;
   if (bgSummary) return <pre className={plainOutputClass}>{bgSummary}</pre>;
   const asyncSummary = isAgentToolName(toolName) ? summarizeAsyncAgentLaunch(result) : null;

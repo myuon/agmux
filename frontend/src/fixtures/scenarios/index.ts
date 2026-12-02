@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { scheduleWakeupLines } from "./scheduleWakeup";
 import { writeAliasLines } from "./writeAlias";
 import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
@@ -250,6 +251,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Write (path/file_text)",
     description: "Write が path / file_text エイリアスで呼ばれてもファイル名と本文を表示する",
     lines: writeAliasLines,
+  },
+  {
+    id: "schedule-wakeup",
+    type: "stream",
+    label: "ScheduleWakeup",
+    description: "ScheduleWakeup の結果（モデル向けの指示を除いて要約表示）",
+    lines: scheduleWakeupLines,
   },
   {
     id: "send-error",
