@@ -120,6 +120,18 @@ const HANDBACK_MARKER = "[Subagent hand-back]";
 const HANDBACK_REPORT_START = "The report follows:";
 const REPORT_INDENT = "  ";
 
+// Lines the harness may put before the "[Subagent hand-back]" marker: the
+// tools-used note, a harness note, or SendMessage's "Resumed agent" JSON.
+function isHandbackPreambleLine(line: string): boolean {
+  const l = line.trim();
+  return (
+    l === "" ||
+    /^<tools-used-before-summary>[\s\S]*<\/tools-used-before-summary>$/.test(l) ||
+    l.startsWith("[Harness note, not part of the agent's report:") ||
+    (l.startsWith("{") && l.endsWith("}") && l.includes('"message":"Resumed agent.'))
+  );
+}
+
 /**
  * Claude Code wraps an Agent/Task tool_result in a "[Subagent hand-back]"
  * frame: an optional `<tools-used-before-summary>` note, a fixed preamble that
@@ -132,11 +144,9 @@ export function stripSubagentHandback(result: string): string {
   const lines = result.split("\n");
   const markerIdx = lines.findIndex((l) => l.startsWith(HANDBACK_MARKER));
   if (markerIdx < 0) return result;
-  // Only the optional tools-used note (or blank lines) may precede the marker;
+  // Only known harness lines (or blank lines) may precede the marker;
   // otherwise this is not the hand-back frame and nothing is stripped.
-  const preambleOk = lines
-    .slice(0, markerIdx)
-    .every((l) => l.trim() === "" || /^\s*<tools-used-before-summary>[\s\S]*<\/tools-used-before-summary>\s*$/.test(l));
+  const preambleOk = lines.slice(0, markerIdx).every(isHandbackPreambleLine);
   if (!preambleOk) return result;
   const startIdx = lines.findIndex((l, i) => i >= markerIdx && l.includes(HANDBACK_REPORT_START));
   if (startIdx < 0) return result;
