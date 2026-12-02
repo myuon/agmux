@@ -201,7 +201,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "system-reminder",
     type: "stream",
     label: "System Reminder",
-    description: "<system-reminder> の注記付きツール結果（タグを除いて表示）",
+    description: "<system-reminder> の注記付きツール結果とシステム挿入メッセージ（タグを除いて表示）",
     lines: systemReminderLines,
   },
   {
