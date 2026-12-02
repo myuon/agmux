@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
 import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
 import { monitorLines } from "./monitor";
@@ -282,6 +283,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Modified On Disk Note",
     description: "Edit 結果末尾の「modified on disk」注記からモデル向けの指示を除いて表示",
     lines: modifiedOnDiskNoteLines,
+  },
+  {
+    id: "tool-result-text-blocks",
+    type: "stream",
+    label: "Tool Result Text Blocks",
+    description: "複数の text ブロックからなる tool_result（ブロックの境目で改行する）",
+    lines: toolResultTextBlocksLines,
   },
   {
     id: "send-error",
