@@ -151,7 +151,10 @@ export function ToolResultView({ toolName, input, result, isError }: {
   const wakeupSummary = toolName === "ScheduleWakeup" && !isError ? summarizeScheduleWakeupResult(result) : null;
   if (wakeupSummary) return <pre className={plainOutputClass}>{wakeupSummary}</pre>;
   const bgSummary = toolName === "Bash" && !isError ? summarizeBashBackgroundResult(result) : null;
-  if (bgSummary) return <pre className={plainOutputClass}>{bgSummary}</pre>;
+  if (bgSummary) {
+    const output = bgSummary.output.slice(0, 2000);
+    return <pre className={plainOutputClass}>{output ? `${output}\n\n${bgSummary.summary}` : bgSummary.summary}</pre>;
+  }
   const asyncSummary = isAgentToolName(toolName) ? summarizeAsyncAgentLaunch(result) : null;
   if (asyncSummary) return <pre className={plainOutputClass}>{asyncSummary}</pre>;
   // Agent/Task results and SendMessage results that resume a subagent carry the
