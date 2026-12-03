@@ -15,6 +15,7 @@ import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
 import { monitorLines } from "./monitor";
 import { scheduleWakeupLines } from "./scheduleWakeup";
+import { taskStopLines } from "./taskStop";
 import { writeAliasLines } from "./writeAlias";
 import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
@@ -264,6 +265,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "ScheduleWakeup",
     description: "ScheduleWakeup の結果（モデル向けの指示を除いて要約表示）",
     lines: scheduleWakeupLines,
+  },
+  {
+    id: "task-stop",
+    type: "stream",
+    label: "TaskStop",
+    description: "TaskStop の結果（JSON ではなくタスク ID とコマンドを表示）",
+    lines: taskStopLines,
   },
   {
     id: "monitor",
