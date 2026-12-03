@@ -644,12 +644,19 @@ export function stripWebSearchReminder(result: string): string {
 //   <fetched-web-content>
 //   <body>
 //   </fetched-web-content>
-// Keep the "Fetched ..." status line and the body; drop the model-facing notes and the tags.
+//
+//   [Binary content (application/pdf, 608KB) was saved to a local file for the caller. <model-facing instructions>]
+// The last line only appears for binary responses. Keep the "Fetched ..." status line and the body,
+// shorten the binary note, and drop the model-facing notes and the tags.
+const FETCHED_WEB_CONTENT_RE =
+  /^(Fetched [^\n]*)\n(?:[\s\S]*?\n)?<fetched-web-content>\n?([\s\S]*?)\n?<\/fetched-web-content>(?:\s*\[Binary content \(([^)\n]*)\) was saved to a local file for the caller\.[^\]\n]*\])?\s*$/;
 export function stripFetchedWebContentTag(result: string): string {
-  const m = result.match(/^(Fetched [^\n]*)\n(?:[\s\S]*?\n)?<fetched-web-content>\n?([\s\S]*?)\n?<\/fetched-web-content>\s*$/);
+  const m = result.match(FETCHED_WEB_CONTENT_RE);
   if (!m) return result;
-  const body = m[2].replace(/\s+$/, "");
-  return body ? `${m[1]}\n${body}` : m[1];
+  const [, status, rawBody, binary] = m;
+  const body = rewriteWebFetchNote(rawBody.replace(/\s+$/, ""));
+  const head = body ? `${status}\n${body}` : status;
+  return binary ? `${head}\n\n（バイナリ本体（${binary}）はローカルファイルに保存済み）` : head;
 }
 
 // Claude Code prepends notes wrapped in <system-reminder>…</system-reminder> to
