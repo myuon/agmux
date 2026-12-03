@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { toolRejectedLines } from "./toolRejected";
 import { webFetchSplitNoteLines } from "./webFetchSplitNote";
 import { readSizeLimitLines } from "./readSizeLimit";
 import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
@@ -208,6 +209,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Tool Use Error",
     description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示）",
     lines: toolUseErrorLines,
+  },
+  {
+    id: "tool-rejected",
+    type: "stream",
+    label: "Tool Rejected",
+    description: "ユーザーによるツール実行の拒否（モデル向けの指示を除いて表示）",
+    lines: toolRejectedLines,
   },
   {
     id: "system-reminder",
