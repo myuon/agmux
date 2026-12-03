@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { worktreeIsolationLines } from "./worktreeIsolation";
 import { webFetchSplitNoteLines } from "./webFetchSplitNote";
 import { readSizeLimitLines } from "./readSizeLimit";
 import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
@@ -299,6 +300,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Read size limit",
     description: "Read のサイズ超過エラー（モデル向けの指示を除いて表示）",
     lines: readSizeLimitLines,
+  },
+  {
+    id: "worktree-isolation",
+    type: "stream",
+    label: "Worktree isolation refusal",
+    description: "worktree 隔離による Bash の拒否エラー（モデル向けの指示を除いて表示）",
+    lines: worktreeIsolationLines,
   },
   {
     id: "web-fetch-split-note",
