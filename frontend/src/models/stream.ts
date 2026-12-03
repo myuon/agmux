@@ -690,7 +690,9 @@ function cleanToolResultText(result: string): string {
 const WEBFETCH_NO_BODY_RE =
   /^The server returned HTTP ([^\n]+?)\.\n(?:Retry-After: ([^\n]+)\n)?\nThe response body was not retrieved\. If this URL requires authentication, use an authenticated tool \(e\.g\. `gh` for GitHub, or an MCP-provided fetch tool\) instead of WebFetch\.\s*$/;
 const WEBFETCH_REDIRECT_RE =
-  /^REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically\.\n\n[ \t]*Original URL: ([^\n]+)\n[ \t]*Redirect URL \([^\n]*\): ([^\n]+)\n[ \t]*Status: ([^\n]+)\n\n[ \t]*To complete your request, I need to fetch content from the redirected URL\. Please use WebFetch again with these parameters:\n[\s\S]*$/;
+  /^REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically\.\n\n[ \t]*Original URL: ([^\n]+)\n[ \t]*Redirect URL \([^\n]*\): ([^\n]+)\n[ \t]*Status: ([^\n]+)(?:\n\n[ \t]*To complete your request, I need to fetch content from the redirected URL\. Please use WebFetch again with these parameters:\n[\s\S]*|\n\n[ \t]*(The redirect target could not be relayed in full or is not a fetchable address), so it cannot be fetched from here; report the redirect instead\.\s*|\s*)$/;
+// Marker appended to a redirect URL that was cut off because it is too long.
+const WEBFETCH_WITHHELD_RE = /\s*\[…([\d,]+) more characters withheld(?:: [^\]]*)?\]$/;
 
 export function rewriteWebFetchNotice(result: string): string {
   const noBody = result.match(WEBFETCH_NO_BODY_RE);
@@ -700,7 +702,9 @@ export function rewriteWebFetchNotice(result: string): string {
   }
   const redirect = result.match(WEBFETCH_REDIRECT_RE);
   if (redirect) {
-    return `リダイレクトのため取得していません（${redirect[3].trim()}）\n元の URL: ${redirect[1].trim()}\nリダイレクト先: ${redirect[2].trim()}`;
+    const target = redirect[2].trim().replace(WEBFETCH_WITHHELD_RE, "…（以降 $1 文字は省略）");
+    const notRelayed = redirect[4] ? "\nリダイレクト先の URL が省略されているか取得できない形式のため、続けて取得できません" : "";
+    return `リダイレクトのため取得していません（${redirect[3].trim()}）\n元の URL: ${redirect[1].trim()}\nリダイレクト先: ${target}${notRelayed}`;
   }
   return result;
 }
