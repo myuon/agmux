@@ -724,14 +724,16 @@ export function stripReadSizeLimitHint(result: string): string {
 
 // WebFetch results can contain a harness note for the model in the middle of the text:
 // "[The verbatim page text stops here, N of M characters in; ... remaining K characters.]"
-// Replace it with a short marker on its own line.
+// The note may also say "(its final K characters were not read at all)", which is kept in the
+// marker, and end with a model-facing "It was generated from the same untrusted page ..." sentence,
+// which is dropped. Replace the note with a short marker.
 const WEBFETCH_SPLIT_NOTE_RE =
-  /\[The verbatim page text stops here, (\d+) of (\d+) characters in;[^\]]*?remaining (\d+) characters\.\]/g;
+  /\[The verbatim page text stops here, (\d+) of (\d+) characters in;[^\]]*?remaining (\d+) characters(?: \(its final (\d+) characters were not read at all\))?\.(?: It was generated from the same untrusted page[^\]]*)?\]/g;
 export function rewriteWebFetchSplitNote(result: string): string {
   return result.replace(
     WEBFETCH_SPLIT_NOTE_RE,
-    (_m, head: string, total: string, rest: string) =>
-      `（ここまで原文 ${head} / ${total} 文字。以下は残り ${rest} 文字の要約）`,
+    (_m, head: string, total: string, rest: string, unread?: string) =>
+      `（ここまで原文 ${head} / ${total} 文字。以下は残り ${rest} 文字の要約${unread ? `。末尾 ${unread} 文字は読まれていません` : ""}）`,
   );
 }
 
