@@ -13,6 +13,7 @@ import { readSizeLimitLines } from "./readSizeLimit";
 import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
 import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
+import { taskSummaryHarnessNoteLines } from "./taskSummaryHarnessNote";
 import { monitorLines } from "./monitor";
 import { scheduleWakeupLines } from "./scheduleWakeup";
 import { writeAliasLines } from "./writeAlias";
@@ -278,6 +279,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "WebFetch Notice",
     description: "WebFetch の本文未取得（HTTP 404）とリダイレクト検出の結果（モデル向け指示を除いて表示）",
     lines: webFetchNoticeLines,
+  },
+  {
+    id: "task-summary-harness-note",
+    type: "stream",
+    label: "Task Summary Harness Note",
+    description: "サブエージェントの完了通知の末尾に付くモデル向け注記を除いて表示",
+    lines: taskSummaryHarnessNoteLines,
   },
   {
     id: "modified-on-disk-note",

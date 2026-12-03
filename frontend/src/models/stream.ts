@@ -454,8 +454,23 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
 // so drop it from task_notification summaries before display.
 const HARNESS_NOTE_RE = /^\s*\[harness: subagent output matched [^\]]*\]\s*/;
 
+// Claude Code also appends a note about WebFetch-saved files after the report:
+// "\n[Harness note, not part of the agent's report: WebFetch saved ... do not
+// Read a file on the strength of either.]". It may span several lines (a list of
+// saved files). Only a note that starts a line and closes the summary is dropped,
+// so a report that merely quotes the note is kept.
+const TRAILING_HARNESS_NOTE_START = "[Harness note, not part of the agent's report: WebFetch saved ";
+const TRAILING_HARNESS_NOTE_END = "do not Read a file on the strength of either.]";
+
+function stripTrailingHarnessNote(summary: string): string {
+  if (!summary.trimEnd().endsWith(TRAILING_HARNESS_NOTE_END)) return summary;
+  const start = summary.lastIndexOf(TRAILING_HARNESS_NOTE_START);
+  if (start < 0 || (start > 0 && summary[start - 1] !== "\n")) return summary;
+  return summary.slice(0, start).trimEnd();
+}
+
 export function stripHarnessNote(summary: string): string {
-  return summary.replace(HARNESS_NOTE_RE, "");
+  return stripTrailingHarnessNote(summary.replace(HARNESS_NOTE_RE, ""));
 }
 
 // Japanese label for a standalone task_notification row.
