@@ -297,6 +297,10 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
   if (trimmed.startsWith("Your response above was stopped by a safety classifier")) {
     return { kind: "system_event", eventType: "safety_classifier_stop", label: "安全性分類器が応答を打ち切りました（残りは破棄、未完了のツール呼び出しは未実行）", detail: trimmed };
   }
+  // Retry instruction the CLI inserts after a response was cut off mid-stream.
+  if (trimmed.startsWith("Your response above was cut off mid-stream")) {
+    return { kind: "system_event", eventType: "cut_off_retry", label: "応答が途中で切れたため、最初から書き直すよう促しました" };
+  }
   if (/^\[Image: original \d+x\d+/.test(trimmed)) {
     return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
   }
