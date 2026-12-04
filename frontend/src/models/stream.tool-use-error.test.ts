@@ -26,6 +26,14 @@ describe("stripToolUseErrorTag", () => {
     );
   });
 
+  it("shortens the error for tool input that could not be parsed as JSON", () => {
+    const raw =
+      "<tool_use_error>InputValidationError: Read was called with input that could not be parsed as JSON.\n" +
+      'You sent (first 40 of 40 bytes): {"file_path": "/tmp/a.rs", "offset": 1, 2}\n' +
+      "Common causes: unescaped backslashes in file paths (use / or \\\\), unescaped control characters, or truncated output. Retry with valid JSON.</tool_use_error>";
+    expect(stripToolUseErrorTag(raw)).toBe("InputValidationError: Read の入力を JSON として解析できませんでした");
+  });
+
   it("leaves text without the wrapping tag unchanged", () => {
     expect(stripToolUseErrorTag("ok")).toBe("ok");
     expect(stripToolUseErrorTag("prefix <tool_use_error>x</tool_use_error>")).toBe("prefix <tool_use_error>x</tool_use_error>");
