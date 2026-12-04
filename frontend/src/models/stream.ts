@@ -679,8 +679,19 @@ function cleanToolResultText(result: string): string {
     stripBlockedSleepHint,
     stripReadSizeLimitHint,
     rewriteWebFetchSplitNote,
+    rewriteListAgentsSelfNote,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
+}
+
+// ListAgents results start with a model-facing sentence about the current session:
+// "This session is <name> [ref] — the name other sessions use to message it (it is not
+// listed below; a message to it would be a message to yourself)."
+// Keep the session name, drop the explanation. Only the exact leading sentence is rewritten.
+const LIST_AGENTS_SELF_NOTE_RE =
+  /^This session is (.+?) — the name other sessions use to message it \(it is not listed below; a message to it would be a message to yourself\)\.(?=\n|$)/;
+export function rewriteListAgentsSelfNote(result: string): string {
+  return result.replace(LIST_AGENTS_SELF_NOTE_RE, (_, name: string) => `このセッション: ${name}`);
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
