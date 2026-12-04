@@ -23,6 +23,7 @@ import { webSearchReminderLines } from "./webSearchReminder";
 import { fetchedWebContentLines } from "./fetchedWebContent";
 import { systemReminderLines } from "./systemReminder";
 import { peerMessageLines } from "./peerMessage";
+import { sendMessageFailureLines } from "./sendMessageFailure";
 import { persistedOutputLines } from "./persistedOutput";
 import { mockSessions } from "./sessionListScenarios";
 import type { Session } from "../../types/session";
@@ -201,6 +202,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Peer Message",
     description: "他のセッションから届いた依頼（result.origin.kind=peer）で始まったターン",
     lines: peerMessageLines,
+  },
+  {
+    id: "sendmessage-failure",
+    type: "stream",
+    label: "SendMessage Failure",
+    description: "SendMessage の送信失敗（success:false、is_error なし）をエラーとして表示",
+    lines: sendMessageFailureLines,
   },
   {
     id: "tool-use-error",

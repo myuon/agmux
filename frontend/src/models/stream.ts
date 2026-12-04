@@ -870,6 +870,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
   const toolSearchToolIds = new Set<string>();
   const askUserToolIds = new Set<string>();
   const agentToolIds = new Set<string>();
+  const sendMessageToolIds = new Set<string>();
   // All tool_use ids in the loaded lines (any thread). task_* events whose
   // tool_use_id is among them are folded into that tool call instead of being
   // rendered as standalone rows.
@@ -890,6 +891,9 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
         }
         if (block.type === "tool_use" && isAgentToolName(block.name) && block.id) {
           agentToolIds.add(block.id);
+        }
+        if (block.type === "tool_use" && block.name === "SendMessage" && block.id) {
+          sendMessageToolIds.add(block.id);
         }
       }
     }
@@ -931,6 +935,11 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
             ? block.content
             : JSON.stringify(block.content);
           resultMap.set(block.tool_use_id, cleanToolResultText(c));
+        }
+        // SendMessage reports delivery failures (e.g. a stale uds socket) as
+        // {"success":false,...} without setting is_error on the tool_result.
+        if (sendMessageToolIds.has(block.tool_use_id) && isSendMessageFailure(resultMap.get(block.tool_use_id))) {
+          errorResultIds.add(block.tool_use_id);
         }
       }
     }
@@ -1427,4 +1436,17 @@ export function chunkToolCallRuns(items: StreamDisplayItem[]): StreamRenderChunk
   });
   flush();
   return chunks;
+}
+
+/** Whether a SendMessage tool_result is the JSON `{"success":false,...}` failure shape. */
+export function isSendMessageFailure(result: string | undefined): boolean {
+  if (!result) return false;
+  const trimmed = result.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return !!parsed && typeof parsed === "object" && !Array.isArray(parsed) && (parsed as Record<string, unknown>).success === false;
+  } catch {
+    return false;
+  }
 }
