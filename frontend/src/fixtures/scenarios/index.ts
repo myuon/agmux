@@ -207,7 +207,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "send-message-results",
     type: "stream",
     label: "SendMessage Results",
-    description: "停止済みエージェントの再開と uds 送信失敗の SendMessage 結果（モデル向けの案内を除いて表示）",
+    description: "停止済みエージェントの再開・uds 送信失敗・別セッション宛て・宛先不明・再開不可の SendMessage 結果（モデル向けの案内を除いて表示）",
     lines: sendMessageResultsLines,
   },
   {
