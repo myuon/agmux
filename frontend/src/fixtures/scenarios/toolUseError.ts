@@ -69,4 +69,28 @@ export const toolUseErrorLines = [
       ],
     },
   },
+  {
+    type: "assistant",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "tool_use", id: "toolu_err_4", name: "Write", input: { file_path: "/tmp/results/summary.md", content: "# summary\n" } },
+      ],
+    },
+  },
+  {
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_err_4",
+          is_error: true,
+          content:
+            "<tool_use_error>Subagents should return findings as text, not write report files. Include this content in your final response instead.</tool_use_error>",
+        },
+      ],
+    },
+  },
 ];
