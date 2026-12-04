@@ -297,6 +297,15 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
   if (trimmed.startsWith("Your response above was stopped by a safety classifier")) {
     return { kind: "system_event", eventType: "safety_classifier_stop", label: "安全性分類器が応答を打ち切りました（残りは破棄、未完了のツール呼び出しは未実行）", detail: trimmed };
   }
+  // Continuation prompts the CLI inserts when a turn ends without visible text
+  // or hits the output token limit. The text is an instruction for the model;
+  // only the fact is for the reader, so no detail is kept.
+  if (trimmed.startsWith("[Your previous response had no visible output.")) {
+    return { kind: "system_event", eventType: "no_visible_output_continue", label: "応答に表示できる出力がなかったため、続きを促しました" };
+  }
+  if (trimmed.startsWith("Output token limit hit.")) {
+    return { kind: "system_event", eventType: "output_token_limit_continue", label: "出力トークンの上限に達したため、続きを促しました" };
+  }
   if (/^\[Image: original \d+x\d+/.test(trimmed)) {
     return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
   }

@@ -58,6 +58,25 @@ describe("isSynthetic user text", () => {
     });
   });
 
+  it("labels the CLI continuation prompts in Japanese", () => {
+    const cases = [
+      {
+        text: "[Your previous response had no visible output. Please continue and produce a user-visible response.]",
+        eventType: "no_visible_output_continue",
+        label: "応答に表示できる出力がなかったため、続きを促しました",
+      },
+      {
+        text: "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.",
+        eventType: "output_token_limit_continue",
+        label: "出力トークンの上限に達したため、続きを促しました",
+      },
+    ];
+    for (const { text, eventType, label } of cases) {
+      const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+      expect(groups).toEqual([{ role: "system", items: [{ kind: "system_event", eventType, label }] }]);
+    }
+  });
+
   it("still shows ordinary user text as a user bubble", () => {
     const groups = mergeStreamEntries(
       asEntries([{ type: "user", message: { role: "user", content: [{ type: "text", text: "hello" }] } }]),
