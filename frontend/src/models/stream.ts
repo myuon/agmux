@@ -583,7 +583,15 @@ function isProviderCoLocatedTools(provider?: string): boolean {
 // (e.g. "No such tool available", blocked commands). Show only the inner text.
 export function stripToolUseErrorTag(result: string): string {
   const m = result.match(/^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/);
-  return m ? stripUnloadedToolSchemaNote(m[1]) : result;
+  return m ? stripNoSuchToolGuidance(stripUnloadedToolSchemaNote(m[1])) : result;
+}
+
+// "No such tool available" errors may carry a model-facing hint after the first
+// sentence (e.g. "Tool names are case-sensitive: call Bash instead.").
+// Keep only "Error: No such tool available: X." and drop the hint.
+function stripNoSuchToolGuidance(text: string): string {
+  const m = text.match(/^(Error: No such tool available: \S+?)\. [\s\S]+$/);
+  return m ? `${m[1]}.` : text;
 }
 
 // When a deferred tool is called before being loaded via ToolSearch, Claude Code

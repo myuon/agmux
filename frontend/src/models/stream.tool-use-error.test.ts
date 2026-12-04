@@ -10,6 +10,24 @@ describe("stripToolUseErrorTag", () => {
     );
   });
 
+  it("drops the model-facing hint after the No such tool available sentence", () => {
+    expect(
+      stripToolUseErrorTag(
+        "<tool_use_error>Error: No such tool available: bash. Tool names are case-sensitive: call Bash instead.</tool_use_error>",
+      ),
+    ).toBe("Error: No such tool available: bash.");
+    expect(
+      stripToolUseErrorTag(
+        '<tool_use_error>Error: No such tool available: WebFetch. WebFetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead.</tool_use_error>',
+      ),
+    ).toBe("Error: No such tool available: WebFetch.");
+    expect(
+      stripToolUseErrorTag(
+        "<tool_use_error>Error: No such tool available: Grep. Grep is not available in this session — search file contents with `grep` via the Bash tool instead.</tool_use_error>",
+      ),
+    ).toBe("Error: No such tool available: Grep.");
+  });
+
   it("keeps multi-line inner text", () => {
     expect(stripToolUseErrorTag("<tool_use_error>line1\nline2</tool_use_error>\n")).toBe("line1\nline2");
   });
