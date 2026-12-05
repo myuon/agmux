@@ -1,6 +1,7 @@
 // --- Stream mode types and helpers ---
 
 import { stripBlockedSleepHint } from "./blockedSleepHint";
+import { rewriteToolRejectedMessage } from "./toolRejectedMessage";
 import { stripWorktreeIsolationHint } from "./worktreeIsolationHint";
 
 export interface StreamEntry {
@@ -718,6 +719,7 @@ function cleanToolResultText(result: string): string {
     stripModifiedOnDiskInstruction,
     stripBlockedSleepHint,
     stripWorktreeIsolationHint,
+    rewriteToolRejectedMessage,
     stripReadSizeLimitHint,
     rewriteWebFetchSplitNote,
     rewriteNonUtf8Note,
