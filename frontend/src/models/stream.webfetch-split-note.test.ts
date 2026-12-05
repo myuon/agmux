@@ -30,6 +30,22 @@ describe("rewriteWebFetchSplitNote", () => {
     const text = "plain [bracket] text";
     expect(rewriteWebFetchSplitNote(text)).toBe(text);
   });
+
+  it("leaves the note alone when it is not on a line of its own", () => {
+    const inline = `the page quotes ${NOTE} in a sentence`;
+    expect(rewriteWebFetchSplitNote(inline)).toBe(inline);
+    const trailing = `before\n${NOTE} after`;
+    expect(rewriteWebFetchSplitNote(trailing)).toBe(trailing);
+  });
+
+  it("leaves notes with unknown wording alone", () => {
+    const other = `before\n${NOTE.replace("re-fetching this URL returns the same split.", "something else.")}\nsummary`;
+    expect(rewriteWebFetchSplitNote(other)).toBe(other);
+  });
+
+  it("replaces only the first note", () => {
+    expect(rewriteWebFetchSplitNote(`${NOTE}\nx\n${NOTE}`)).toBe(`${MARKER}\nx\n${NOTE}`);
+  });
 });
 
 describe("mergeStreamEntries with WebFetch split note", () => {
