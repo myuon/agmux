@@ -1,6 +1,6 @@
 // Continuation prompts the CLI inserts as isSynthetic user text (based on real
 // stream data): one after a response with no visible output, one after the
-// output token limit was hit. Shown as short Japanese system rows.
+// output token limit was hit, and one after a malformed tool call. Shown as short Japanese system rows.
 export const continuePromptLines = [
   {
     type: "user",
@@ -40,5 +40,17 @@ export const continuePromptLines = [
   {
     type: "assistant",
     message: { role: "assistant", content: [{ type: "text", text: "…続きです。" }] },
+  },
+  {
+    type: "user",
+    isSynthetic: true,
+    message: {
+      role: "user",
+      content: [{ type: "text", text: "The previous response failed to produce a valid tool call. Please retry the tool call now." }],
+    },
+  },
+  {
+    type: "assistant",
+    message: { role: "assistant", content: [{ type: "text", text: "ツール呼び出しをやり直します。" }] },
   },
 ];

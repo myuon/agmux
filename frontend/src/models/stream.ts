@@ -309,6 +309,10 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
   if (trimmed === "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.") {
     return { kind: "system_event", eventType: "output_token_limit_continue", label: "出力トークンの上限に達したため、続きを促しました" };
   }
+  // Retry instruction the CLI inserts after a response with a malformed tool call.
+  if (trimmed === "The previous response failed to produce a valid tool call. Please retry the tool call now.") {
+    return { kind: "system_event", eventType: "invalid_tool_call_retry", label: "ツール呼び出しが不正だったため、再試行を促しました" };
+  }
   if (/^\[Image: original \d+x\d+/.test(trimmed)) {
     return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
   }
