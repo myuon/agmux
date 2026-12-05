@@ -620,7 +620,7 @@ function isProviderCoLocatedTools(provider?: string): boolean {
 // (e.g. "No such tool available", blocked commands). Show only the inner text.
 export function stripToolUseErrorTag(result: string): string {
   const m = result.match(/^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/);
-  return m ? stripUnloadedToolSchemaNote(shortenUnparsableJsonInputError(m[1])) : result;
+  return m ? stripNoSuchToolGuidance(stripUnloadedToolSchemaNote(shortenUnparsableJsonInputError(m[1]))) : result;
 }
 
 // When the tool input cannot be parsed as JSON, Claude Code echoes the raw input
@@ -632,6 +632,16 @@ function shortenUnparsableJsonInputError(text: string): string {
   const m = text.match(UNPARSABLE_JSON_INPUT_RE);
   if (!m) return text;
   return `InputValidationError: ${m[1]} の入力を JSON として解析できませんでした`;
+}
+
+// "No such tool available" errors may carry a model-facing hint after the first
+// sentence. Keep only "Error: No such tool available: X." and drop the hint, but
+// only when the hint is one of the known wordings and is all that follows.
+const NO_SUCH_TOOL_GUIDANCE_RE =
+  /^(Error: No such tool available: \S+?)\. (?:Tool names are case-sensitive: call \w+ instead\.|Grep is not available in this session — search file contents with `grep` via the Bash tool instead\.|WebFetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead\.)\s*$/;
+function stripNoSuchToolGuidance(text: string): string {
+  const m = text.match(NO_SUCH_TOOL_GUIDANCE_RE);
+  return m ? `${m[1]}.` : text;
 }
 
 // When a deferred tool is called before being loaded via ToolSearch, Claude Code

@@ -20,7 +20,7 @@ export const toolUseErrorLines = [
           type: "tool_result",
           tool_use_id: "toolu_err_1",
           is_error: true,
-          content: "<tool_use_error>Error: No such tool available: bash</tool_use_error>",
+          content: "<tool_use_error>Error: No such tool available: bash. Tool names are case-sensitive: call Bash instead.</tool_use_error>",
         },
       ],
     },
