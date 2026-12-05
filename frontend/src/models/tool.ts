@@ -211,14 +211,24 @@ export function formatAgentResultTrailers(result: string): string {
   return body ? `${body}\n${usage}` : usage;
 }
 
-/** Guidance the harness appends to SendMessage results for the model, not the user. */
-const SEND_MESSAGE_MODEL_NOTES: RegExp[] = [
+/**
+ * Guidance the harness appends to SendMessage results for the model, not the user.
+ * Each pattern is replaced with the paired text (empty to drop it).
+ */
+const SEND_MESSAGE_MODEL_NOTES: [RegExp, string][] = [
   // Queued for a running agent.
-  /\s*If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending\.\s*$/,
+  [/\s*If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending\.\s*$/, ""],
   // A stopped agent was resumed: the notification promise and the output file path.
-  /\s*You'll be notified when it finishes\.(?:\s*Output:\s*\S+)?\s*$/,
+  [/\s*You'll be notified when it finishes\.(?:\s*Output:\s*\S+)?\s*$/, ""],
   // Sending to a stale uds socket failed: the explanation and the ListAgents instruction.
-  /\s*— the peer process may have restarted, so this socket path is stale\. Call ListAgents to get the current address\.\s*$/,
+  [/\s*— the peer process may have restarted, so this socket path is stale\. Call ListAgents to get the current address\.\s*$/, ""],
+  // Delivered to another session's inbox: keep only the delivery state, not the notice explanation.
+  [/\s*\(another Claude session on this machine; in that session's inbox, not yet read by its Claude — a \[Cross-session delivery notice\] follows if that session holds it[^)]*(?:\([^)]*\)[^)]*)*\)\s*$/, " (another session; in its inbox, not yet read)"],
+  // Unknown recipient: drop the ListAgents instruction.
+  [/\s*Use ListAgents to see everyone you can message\.\s*$/, ""],
+  // A stopped agent could not be resumed: drop the repeated "cannot be resumed" phrase
+  // (only right after the leading 'Agent "<id>" could not be resumed:').
+  [/^(Agent "[^"\n]*" could not be resumed:) This agent cannot be resumed:/, "$1"],
 ];
 
 /**
@@ -239,5 +249,5 @@ export function formatSendMessageResult(result: string): string | null {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const message = (parsed as Record<string, unknown>).message;
   if (typeof message !== "string" || message.trim() === "") return null;
-  return SEND_MESSAGE_MODEL_NOTES.reduce((text, note) => text.replace(note, ""), message).trim();
+  return SEND_MESSAGE_MODEL_NOTES.reduce((text, [note, replacement]) => text.replace(note, replacement), message).trim();
 }
