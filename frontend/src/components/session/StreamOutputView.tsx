@@ -21,7 +21,7 @@ const roleStyles: Record<string, { bg: string; label: string; text: string }> = 
 type StreamViewMode = "markdown" | "json";
 
 // Known top-level entry types that the markdown view supports
-const KNOWN_ENTRY_TYPES = new Set(["user", "assistant", "system", "rate_limit_event", "result", "tool_progress", "command_lifecycle"]);
+const KNOWN_ENTRY_TYPES = new Set(["user", "assistant", "system", "rate_limit_event", "result", "tool_progress", "command_lifecycle", "keep_alive"]);
 
 // Build a one-line summary for a stream entry (used in JSON view)
 function summarizeEntry(line: unknown): { type: string; subtype?: string; summary: string; isUnknown: boolean } {
@@ -93,6 +93,11 @@ function summarizeEntry(line: unknown): { type: string; subtype?: string; summar
     const parentId = typeof raw.parent_tool_use_id === "string" ? raw.parent_tool_use_id.slice(0, 12) : "";
     const parts = [toolName, elapsed, parentId].filter((p) => p.length > 0);
     return { type, summary: parts.join(" "), isUnknown };
+  }
+
+  // keep_alive is a CLI heartbeat with no payload; the markdown view hides it on purpose.
+  if (type === "keep_alive") {
+    return { type, summary: "", isUnknown };
   }
 
   if (type === "command_lifecycle") {
