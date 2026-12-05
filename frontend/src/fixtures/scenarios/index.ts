@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { nonUtf8ReadLines } from "./nonUtf8Read";
 import { webFetchSplitNoteLines } from "./webFetchSplitNote";
 import { readSizeLimitLines } from "./readSizeLimit";
 import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
@@ -15,6 +16,7 @@ import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
 import { monitorLines } from "./monitor";
 import { scheduleWakeupLines } from "./scheduleWakeup";
+import { taskStopLines } from "./taskStop";
 import { writeAliasLines } from "./writeAlias";
 import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
@@ -213,8 +215,15 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "system-reminder",
     type: "stream",
     label: "System Reminder",
-    description: "<system-reminder> の注記付きツール結果（タグを除いて表示）",
+    description: "<system-reminder> の注記付きツール結果とシステム挿入メッセージ（タグを除いて表示）",
     lines: systemReminderLines,
+  },
+  {
+    id: "non-utf8-read",
+    type: "stream",
+    label: "Non UTF-8 Read",
+    description: "UTF-8 でないファイルの Read 結果（モデル向けの注記を短い表示に置き換え）",
+    lines: nonUtf8ReadLines,
   },
   {
     id: "fetched-web-content",
@@ -264,6 +273,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "ScheduleWakeup",
     description: "ScheduleWakeup の結果（モデル向けの指示を除いて要約表示）",
     lines: scheduleWakeupLines,
+  },
+  {
+    id: "task-stop",
+    type: "stream",
+    label: "TaskStop",
+    description: "TaskStop の結果（JSON ではなくタスク ID とコマンドを表示）",
+    lines: taskStopLines,
   },
   {
     id: "monitor",
