@@ -34,6 +34,12 @@ describe("stripToolUseErrorTag", () => {
     expect(stripToolUseErrorTag(raw)).toBe("InputValidationError: Read の入力を JSON として解析できませんでした");
   });
 
+  it("keeps the JSON parse error unchanged when the message is not the known one", () => {
+    const head = "InputValidationError: Read was called with input that could not be parsed as JSON.\n";
+    const other = `<tool_use_error>${head}Something else the reader should see.</tool_use_error>`;
+    expect(stripToolUseErrorTag(other)).toBe(`${head}Something else the reader should see.`);
+  });
+
   it("leaves text without the wrapping tag unchanged", () => {
     expect(stripToolUseErrorTag("ok")).toBe("ok");
     expect(stripToolUseErrorTag("prefix <tool_use_error>x</tool_use_error>")).toBe("prefix <tool_use_error>x</tool_use_error>");

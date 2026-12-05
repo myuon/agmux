@@ -611,7 +611,9 @@ export function stripToolUseErrorTag(result: string): string {
 
 // When the tool input cannot be parsed as JSON, Claude Code echoes the raw input
 // and a model-facing retry instruction. Show only that the input was not valid JSON.
-const UNPARSABLE_JSON_INPUT_RE = /^InputValidationError: (\S+) was called with input that could not be parsed as JSON\.\n/;
+// The whole known message must match, from the first line to the retry instruction at the end.
+const UNPARSABLE_JSON_INPUT_RE =
+  /^InputValidationError: (\S+) was called with input that could not be parsed as JSON\.\nYou sent \(first \d+ of \d+ bytes\): [\s\S]*\nCommon causes: unescaped backslashes in file paths \(use \/ or \\\\\), unescaped control characters, or truncated output\. Retry with valid JSON\.\s*$/;
 function shortenUnparsableJsonInputError(text: string): string {
   const m = text.match(UNPARSABLE_JSON_INPUT_RE);
   if (!m) return text;
