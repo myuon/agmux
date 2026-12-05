@@ -1149,6 +1149,14 @@ function SystemEventRowPreview() {
             return item.kind === "system_event" ? { label: item.label, detail: item.detail } : { label: "" };
           })()}
         />
+        <SystemEventRow
+          {...(() => {
+            const item = parseSyntheticUserText(
+              "Your response above was cut off mid-stream and only your next message is delivered. Write the complete response again from the start — no apology, no mention of the cut-off.",
+            );
+            return item.kind === "system_event" ? { label: item.label, detail: item.detail } : { label: "" };
+          })()}
+        />
         <SystemEventRow label={taskNotificationLabel("dismissed")} />
         <SystemEventRow label={taskNotificationLabel("stopped")} detail={'Background agent "オンチェーン裁定の過去検証" didn\'t finish before the previous session ended'} />
         <SystemEventRow

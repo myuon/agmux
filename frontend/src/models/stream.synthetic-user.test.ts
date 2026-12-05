@@ -114,6 +114,22 @@ describe("isSynthetic user text", () => {
     expect(groups[0].items[0]).toMatchObject({ eventType: "synthetic_user_text", detail: "Some note" });
   });
 
+  it("labels the retry instruction after a response cut off mid-stream", () => {
+    const text =
+      "Your response above was cut off mid-stream and only your next message is delivered. Write the complete response again from the start — no apology, no mention of the cut-off.";
+    const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+    expect(groups[0]).toMatchObject({
+      role: "system",
+      items: [{ eventType: "cut_off_retry", label: "応答が途中で切れたため、最初から書き直すよう促しました" }],
+    });
+  });
+
+  it("does not label a cut-off notice with other wording", () => {
+    const text = "Your response above was cut off mid-stream. Something else.";
+    const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+    expect(groups[0].items[0]).toMatchObject({ eventType: "synthetic_user_text", detail: text });
+  });
+
   it("still shows ordinary user text as a user bubble", () => {
   const groups = mergeStreamEntries(
     asEntries([{ type: "user", message: { role: "user", content: [{ type: "text", text: "hello" }] } }]),

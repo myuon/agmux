@@ -313,9 +313,13 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
   if (trimmed === "The previous response failed to produce a valid tool call. Please retry the tool call now.") {
     return { kind: "system_event", eventType: "invalid_tool_call_retry", label: "ツール呼び出しが不正だったため、再試行を促しました" };
   }
-  if (/^\[Image: original \d+x\d+/.test(trimmed)) {
-    return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
+  // Retry instruction the CLI inserts after a response was cut off mid-stream.
+  if (trimmed === "Your response above was cut off mid-stream and only your next message is delivered. Write the complete response again from the start — no apology, no mention of the cut-off.") {
+    return { kind: "system_event", eventType: "cut_off_retry", label: "応答が途中で切れたため、最初から書き直すよう促しました" };
   }
+  if (/^\[Image: original \d+x\d+/.test(trimmed)) {
+  return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
+}
   const body = stripSystemReminderTag(trimmed).trim();
   // Only the server list is for the reader; the rest tells the model how to retry.
   const mcpFailed = body.match(/^These configured MCP servers failed to connect: ([\s\S]+?)\. (?:A ToolSearch query|Treat this as a connection failure)/);
