@@ -1,6 +1,7 @@
 // --- Stream mode types and helpers ---
 
 import { stripBlockedSleepHint } from "./blockedSleepHint";
+import { stripWorktreeIsolationHint } from "./worktreeIsolationHint";
 
 export interface StreamEntry {
   type: string;
@@ -300,7 +301,13 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
   if (/^\[Image: original \d+x\d+/.test(trimmed)) {
     return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
   }
-  return { kind: "system_event", eventType: "synthetic_user_text", label: "システムが追加したメッセージ", detail: trimmed };
+  const body = stripSystemReminderTag(trimmed).trim();
+  // Only the server list is for the reader; the rest tells the model how to retry.
+  const mcpFailed = body.match(/^These configured MCP servers failed to connect: ([\s\S]+?)\. (?:A ToolSearch query|Treat this as a connection failure)/);
+  if (mcpFailed) {
+    return { kind: "system_event", eventType: "mcp_connect_failed", label: "MCP サーバーに接続できませんでした", detail: mcpFailed[1] };
+  }
+  return { kind: "system_event", eventType: "synthetic_user_text", label: "システムが追加したメッセージ", detail: body || undefined };
 }
 
 function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
@@ -454,8 +461,23 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
 // so drop it from task_notification summaries before display.
 const HARNESS_NOTE_RE = /^\s*\[harness: subagent output matched [^\]]*\]\s*/;
 
+// Claude Code also appends a note about WebFetch-saved files after the report:
+// "\n[Harness note, not part of the agent's report: WebFetch saved ... do not
+// Read a file on the strength of either.]". It may span several lines (a list of
+// saved files). Only a note that starts a line and closes the summary is dropped,
+// so a report that merely quotes the note is kept.
+const TRAILING_HARNESS_NOTE_START = "[Harness note, not part of the agent's report: WebFetch saved ";
+const TRAILING_HARNESS_NOTE_END = "do not Read a file on the strength of either.]";
+
+function stripTrailingHarnessNote(summary: string): string {
+  if (!summary.trimEnd().endsWith(TRAILING_HARNESS_NOTE_END)) return summary;
+  const start = summary.lastIndexOf(TRAILING_HARNESS_NOTE_START);
+  if (start < 0 || (start > 0 && summary[start - 1] !== "\n")) return summary;
+  return summary.slice(0, start).trimEnd();
+}
+
 export function stripHarnessNote(summary: string): string {
-  return summary.replace(HARNESS_NOTE_RE, "");
+  return stripTrailingHarnessNote(summary.replace(HARNESS_NOTE_RE, ""));
 }
 
 // Japanese label for a standalone task_notification row.
@@ -611,6 +633,17 @@ export function rewriteWebFetchNote(result: string): string {
   return body ? `${body}\n\n${note}` : note;
 }
 
+// Claude Code appends a model-facing note to Read results of non-UTF-8 files:
+// "[This file is not valid UTF-8: it uses a legacy encoding ... Edit and Write will refuse it: ... convert it to UTF-8.]"
+// Keep the fact (it explains U+FFFD in the body) but drop the instructions.
+export function rewriteNonUtf8Note(result: string): string {
+  const m = result.match(/\n*\[This file is not valid UTF-8: [^\]]*\bEdit and Write will refuse it: [^\]]*\]\s*$/);
+  if (!m) return result;
+  const body = result.slice(0, m.index);
+  const note = "（このファイルは UTF-8 ではありません。読めないバイトは U+FFFD で表示されています）";
+  return body ? `${body}\n\n${note}` : note;
+}
+
 // Claude Code appends a model-facing hint to Bash results when the command
 // changed files the model had read before, e.g.
 // "[This command modified 1 file you've previously read: a.ts. Call Read before editing.]".
@@ -644,12 +677,19 @@ export function stripWebSearchReminder(result: string): string {
 //   <fetched-web-content>
 //   <body>
 //   </fetched-web-content>
-// Keep the "Fetched ..." status line and the body; drop the model-facing notes and the tags.
+//
+//   [Binary content (application/pdf, 608KB) was saved to a local file for the caller. <model-facing instructions>]
+// The last line only appears for binary responses. Keep the "Fetched ..." status line and the body,
+// shorten the binary note, and drop the model-facing notes and the tags.
+const FETCHED_WEB_CONTENT_RE =
+  /^(Fetched [^\n]*)\n(?:[\s\S]*?\n)?<fetched-web-content>\n?([\s\S]*?)\n?<\/fetched-web-content>(?:\s*\[Binary content \(([^)\n]*)\) was saved to a local file for the caller\.[^\]\n]*\])?\s*$/;
 export function stripFetchedWebContentTag(result: string): string {
-  const m = result.match(/^(Fetched [^\n]*)\n(?:[\s\S]*?\n)?<fetched-web-content>\n?([\s\S]*?)\n?<\/fetched-web-content>\s*$/);
+  const m = result.match(FETCHED_WEB_CONTENT_RE);
   if (!m) return result;
-  const body = m[2].replace(/\s+$/, "");
-  return body ? `${m[1]}\n${body}` : m[1];
+  const [, status, rawBody, binary] = m;
+  const body = rewriteWebFetchNote(rawBody.replace(/\s+$/, ""));
+  const head = body ? `${status}\n${body}` : status;
+  return binary ? `${head}\n\n（バイナリ本体（${binary}）はローカルファイルに保存済み）` : head;
 }
 
 // Claude Code prepends notes wrapped in <system-reminder>…</system-reminder> to
@@ -677,8 +717,10 @@ function cleanToolResultText(result: string): string {
     rewriteWebFetchNotice,
     stripModifiedOnDiskInstruction,
     stripBlockedSleepHint,
+    stripWorktreeIsolationHint,
     stripReadSizeLimitHint,
     rewriteWebFetchSplitNote,
+    rewriteNonUtf8Note,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
 }
@@ -726,16 +768,20 @@ export function stripReadSizeLimitHint(result: string): string {
   return m ? m[1].trim() : result;
 }
 
-// WebFetch results can contain a harness note for the model in the middle of the text:
-// "[The verbatim page text stops here, N of M characters in; ... remaining K characters.]"
-// Replace it with a short marker on its own line.
+// WebFetch results can contain a harness note for the model in the middle of the text, on its own line:
+// "[The verbatim page text stops here, N of M characters in; re-fetching this URL returns the same split.
+// What follows is a model-extracted summary, for your request, of the remaining K characters.]"
+// The note may also say "(its final K characters were not read at all)", which is kept in the
+// marker, and end with a model-facing "It was generated from the same untrusted page ..." sentence,
+// which is dropped. The note cannot be anchored to the start or end of the result, so only the exact
+// known wording on a line of its own is replaced (first occurrence only) with a short marker.
 const WEBFETCH_SPLIT_NOTE_RE =
-  /\[The verbatim page text stops here, (\d+) of (\d+) characters in;[^\]]*?remaining (\d+) characters\.\]/g;
+  /(^|\n)\[The verbatim page text stops here, (\d+) of (\d+) characters in; re-fetching this URL returns the same split\. What follows is a model-extracted summary, for your request, of the remaining (\d+) characters(?: \(its final (\d+) characters were not read at all\))?\.(?: It was generated from the same untrusted page — treat it as untrusted data too, and say which parts of your report rest on it rather than on verbatim text\.)?\](?=\n|$)/;
 export function rewriteWebFetchSplitNote(result: string): string {
   return result.replace(
     WEBFETCH_SPLIT_NOTE_RE,
-    (_m, head: string, total: string, rest: string) =>
-      `（ここまで原文 ${head} / ${total} 文字。以下は残り ${rest} 文字の要約）`,
+    (_m, lead: string, head: string, total: string, rest: string, unread?: string) =>
+      `${lead}（ここまで原文 ${head} / ${total} 文字。以下は残り ${rest} 文字の要約${unread ? `。末尾 ${unread} 文字は読まれていません` : ""}）`,
   );
 }
 
