@@ -56,6 +56,12 @@ describe("formatSendMessageResult", () => {
     );
   });
 
+  it("keeps the repeated resume phrase when it is not at the start of the message", () => {
+    const input =
+      '{"success":false,"message":"Report: could not be resumed: This agent cannot be resumed: quoted text"}';
+    expect(formatSendMessageResult(input)).toBe("Report: could not be resumed: This agent cannot be resumed: quoted text");
+  });
+
   it("returns null for non-JSON or JSON followed by other text", () => {
     expect(formatSendMessageResult("plain text")).toBeNull();
     expect(formatSendMessageResult('{"success":true,"message":"Resumed agent."}\n[Subagent hand-back] report')).toBeNull();

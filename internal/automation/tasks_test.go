@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -167,4 +168,43 @@ func TestUpdateAndDeleteTask(t *testing.T) {
 	require.NoError(t, store.Delete(a.ID))
 	_, err = store.AddTask(a.ID, "y", "", CreatedByUser)
 	assert.Error(t, err)
+}
+
+// Taking a task must wait for other writers instead of failing with
+// "database is locked", and must never hand out the same task twice.
+func TestNextTaskWithConcurrentWriters(t *testing.T) {
+	store, a := newTaskTestAutomation(t)
+	const workers, perWorker = 4, 25
+	for i := 0; i < workers*perWorker; i++ {
+		_, err := store.AddTask(a.ID, "task", "", CreatedByUser)
+		require.NoError(t, err)
+	}
+
+	var mu sync.Mutex
+	taken := map[int64]int{}
+	var errs []error
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < perWorker; i++ {
+				task, err := store.NextTask(a.ID, nil)
+				mu.Lock()
+				if err != nil {
+					errs = append(errs, err)
+				} else if task != nil {
+					taken[task.ID]++
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+
+	assert.Empty(t, errs)
+	assert.Len(t, taken, workers*perWorker)
+	for id, n := range taken {
+		assert.Equal(t, 1, n, "task %d handed out more than once", id)
+	}
 }

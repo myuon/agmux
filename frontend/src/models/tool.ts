@@ -209,8 +209,9 @@ const SEND_MESSAGE_MODEL_NOTES: [RegExp, string][] = [
   [/\s*\(another Claude session on this machine; in that session's inbox, not yet read by its Claude — a \[Cross-session delivery notice\] follows if that session holds it[^)]*(?:\([^)]*\)[^)]*)*\)\s*$/, " (another session; in its inbox, not yet read)"],
   // Unknown recipient: drop the ListAgents instruction.
   [/\s*Use ListAgents to see everyone you can message\.\s*$/, ""],
-  // A stopped agent could not be resumed: drop the repeated "cannot be resumed" phrase.
-  [/(could not be resumed:) This agent cannot be resumed:/, "$1"],
+  // A stopped agent could not be resumed: drop the repeated "cannot be resumed" phrase
+  // (only right after the leading 'Agent "<id>" could not be resumed:').
+  [/^(Agent "[^"\n]*" could not be resumed:) This agent cannot be resumed:/, "$1"],
 ];
 
 /**
