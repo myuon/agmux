@@ -318,8 +318,8 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
     return { kind: "system_event", eventType: "cut_off_retry", label: "応答が途中で切れたため、最初から書き直すよう促しました" };
   }
   if (/^\[Image: original \d+x\d+/.test(trimmed)) {
-  return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
-}
+    return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
+  }
   const body = stripSystemReminderTag(trimmed).trim();
   // Only the server list is for the reader; the rest tells the model how to retry.
   const mcpFailed = body.match(/^These configured MCP servers failed to connect: ([\s\S]+?)\. (?:A ToolSearch query|Treat this as a connection failure)/);
