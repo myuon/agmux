@@ -184,9 +184,12 @@ export function stripSubagentHandback(result: string): string {
 }
 
 // Both trailers are matched only at the end of the result, so the same text
-// quoted inside the report itself is left alone.
+// quoted inside the report itself is left alone. With `isolation: "worktree"`
+// the harness puts `worktreePath:` / `worktreeBranch:` lines between the
+// agentId line and `<usage>`, so only those known lines may follow it.
 const USAGE_TRAILER = /\n?<usage>([^<]*)<\/usage>\s*$/;
-const AGENT_ID_TRAILER = /(^|\n)(agentId: \S+) \(use SendMessage with [^\n]*\)\s*$/;
+const AGENT_ID_TRAILER =
+  /(^|\n)(agentId: \S+) \(use SendMessage with [^\n]*\)((?:\n(?:worktreePath|worktreeBranch): [^\n]*)*)\s*$/;
 
 /**
  * Agent/Task tool_results end with trailers meant for the model:
@@ -203,7 +206,7 @@ export function formatAgentResultTrailers(result: string): string {
     usage = u[1].trim();
     body = body.slice(0, u.index);
   }
-  body = body.replace(AGENT_ID_TRAILER, "$1$2");
+  body = body.replace(AGENT_ID_TRAILER, "$1$2$3");
   if (usage === null) return body;
   return body ? `${body}\n${usage}` : usage;
 }

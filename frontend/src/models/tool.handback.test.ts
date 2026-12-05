@@ -106,6 +106,30 @@ describe("formatAgentResultTrailers", () => {
     ).toBe("agentId: a1\ntotal_tokens: 0");
   });
 
+  it("drops the instruction when worktree lines follow the agentId line", () => {
+    const input = [
+      "report body",
+      "agentId: a21c (use SendMessage with to: 'a21c', summary: '<5-10 word recap>' to continue this agent)",
+      "worktreePath: /repo/.claude/worktrees/agent-a21c",
+      "worktreeBranch: worktree-agent-a21c",
+      "<usage>subagent_tokens: 163750\ntool_uses: 98\nduration_ms: 1959031</usage>",
+    ].join("\n");
+    expect(formatAgentResultTrailers(input)).toBe(
+      [
+        "report body",
+        "agentId: a21c",
+        "worktreePath: /repo/.claude/worktrees/agent-a21c",
+        "worktreeBranch: worktree-agent-a21c",
+        "subagent_tokens: 163750\ntool_uses: 98\nduration_ms: 1959031",
+      ].join("\n"),
+    );
+  });
+
+  it("leaves the instruction when an unknown line follows it", () => {
+    const quoted = "agentId: x (use SendMessage with to: 'x')\nworktreePath: /p\nmore report";
+    expect(formatAgentResultTrailers(quoted)).toBe(quoted);
+  });
+
   it("leaves trailer-like text inside the report unchanged", () => {
     const quoted = "agentId: x (use SendMessage with to: 'x')\n<usage>a: 1</usage>\nmore report";
     expect(formatAgentResultTrailers(quoted)).toBe(quoted);
