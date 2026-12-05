@@ -123,16 +123,31 @@ const HANDBACK_MARKER = "[Subagent hand-back]";
 const HANDBACK_REPORT_START = "The report follows:";
 const REPORT_INDENT = "  ";
 
-// Lines the harness may put before the "[Subagent hand-back]" marker: the
-// tools-used note, a harness note, or SendMessage's "Resumed agent" JSON.
-function isHandbackPreambleLine(line: string): boolean {
-  const l = line.trim();
-  return (
-    l === "" ||
-    /^<tools-used-before-summary>[\s\S]*<\/tools-used-before-summary>$/.test(l) ||
-    l.startsWith("[Harness note, not part of the agent's report:") ||
-    (l.startsWith("{") && l.endsWith("}") && l.includes('"message":"Resumed agent.'))
-  );
+// Bracketed notes the harness may put before the "[Subagent hand-back]" marker.
+// A note can span several lines (e.g. a list of files WebFetch saved) and ends
+// at the first line that closes the bracket.
+const HANDBACK_NOTE_STARTS = [
+  "[Harness note, not part of the agent's report:",
+  "[harness: subagent output matched instruction-shaped pattern(s):",
+];
+
+// True when every line is something the harness puts before the marker: the
+// tools-used note, a bracketed note, or SendMessage's "Resumed agent" JSON.
+function isHandbackPreamble(lines: string[]): boolean {
+  let inNote = false;
+  for (const line of lines) {
+    const l = line.trim();
+    if (inNote || HANDBACK_NOTE_STARTS.some((s) => l.startsWith(s))) {
+      inNote = !l.endsWith("]");
+      continue;
+    }
+    const known =
+      l === "" ||
+      /^<tools-used-before-summary>[\s\S]*<\/tools-used-before-summary>$/.test(l) ||
+      (l.startsWith("{") && l.endsWith("}") && l.includes('"message":"Resumed agent.'));
+    if (!known) return false;
+  }
+  return !inNote;
 }
 
 /**
@@ -149,8 +164,7 @@ export function stripSubagentHandback(result: string): string {
   if (markerIdx < 0) return result;
   // Only known harness lines (or blank lines) may precede the marker;
   // otherwise this is not the hand-back frame and nothing is stripped.
-  const preambleOk = lines.slice(0, markerIdx).every(isHandbackPreambleLine);
-  if (!preambleOk) return result;
+  if (!isHandbackPreamble(lines.slice(0, markerIdx))) return result;
   const startIdx = lines.findIndex((l, i) => i >= markerIdx && l.includes(HANDBACK_REPORT_START));
   if (startIdx < 0) return result;
   const head = lines[startIdx];
@@ -170,9 +184,12 @@ export function stripSubagentHandback(result: string): string {
 }
 
 // Both trailers are matched only at the end of the result, so the same text
-// quoted inside the report itself is left alone.
+// quoted inside the report itself is left alone. With `isolation: "worktree"`
+// the harness puts `worktreePath:` / `worktreeBranch:` lines between the
+// agentId line and `<usage>`, so only those known lines may follow it.
 const USAGE_TRAILER = /\n?<usage>([^<]*)<\/usage>\s*$/;
-const AGENT_ID_TRAILER = /(^|\n)(agentId: \S+) \(use SendMessage with [^\n]*\)\s*$/;
+const AGENT_ID_TRAILER =
+  /(^|\n)(agentId: \S+) \(use SendMessage with [^\n]*\)((?:\n(?:worktreePath|worktreeBranch): [^\n]*)*)\s*$/;
 
 /**
  * Agent/Task tool_results end with trailers meant for the model:
@@ -189,7 +206,7 @@ export function formatAgentResultTrailers(result: string): string {
     usage = u[1].trim();
     body = body.slice(0, u.index);
   }
-  body = body.replace(AGENT_ID_TRAILER, "$1$2");
+  body = body.replace(AGENT_ID_TRAILER, "$1$2$3");
   if (usage === null) return body;
   return body ? `${body}\n${usage}` : usage;
 }
