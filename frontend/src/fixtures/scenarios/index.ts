@@ -225,13 +225,6 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: sendMessageResultsLines,
   },
   {
-    id: "send-message-results",
-    type: "stream",
-    label: "SendMessage Results",
-    description: "停止済みエージェントの再開と uds 送信失敗の SendMessage 結果（モデル向けの案内を除いて表示）",
-    lines: sendMessageResultsLines,
-  },
-  {
     id: "tool-use-error",
     type: "stream",
     label: "Tool Use Error",
