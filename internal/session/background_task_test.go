@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -276,6 +277,46 @@ func TestBackgroundTaskStore_ConcurrentApplyLine(t *testing.T) {
 	last := tasks[0].LastToolName
 	assert.True(t, last == fmt.Sprintf("A%d", N-1) || last == fmt.Sprintf("B%d", N-1),
 		"unexpected last tool name %q", last)
+}
+
+// TestBackgroundTaskStore_RebuildMatchesApplyLine checks that the batched
+// rebuild yields the same tasks as applying the lines one by one, with task
+// events spread over several batches and unrelated lines in between.
+func TestBackgroundTaskStore_RebuildMatchesApplyLine(t *testing.T) {
+	store := newTestBgStore(t)
+	t.Setenv("HOME", t.TempDir())
+	streamsDir, err := db.StreamsDir()
+	require.NoError(t, err)
+
+	var lines []string
+	for i := 0; i < rebuildBatchLines; i++ {
+		lines = append(lines,
+			`{"type":"user","message":{"role":"user","content":"hello"}}`,
+			fmt.Sprintf(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu%d","name":"Bash","input":{"command":"c%d"}}]}}`, i, i),
+			fmt.Sprintf(`{"type":"system","subtype":"task_started","task_id":"t%03d","task_type":"local_bash","tool_use_id":"tu%d","description":"d"}`, i, i),
+			fmt.Sprintf(`{"type":"system","subtype":"task_progress","task_id":"t%03d","description":"p%d"}`, i, i),
+		)
+		switch i % 4 {
+		case 0:
+			lines = append(lines, fmt.Sprintf(`{"type":"system","subtype":"task_notification","task_id":"t%03d"}`, i))
+		case 1:
+			lines = append(lines, fmt.Sprintf(`{"type":"system","subtype":"task_updated","task_id":"t%03d","patch":{"status":"completed"}}`, i))
+		case 2:
+			lines = append(lines, fmt.Sprintf(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"stop%d","name":"TaskStop","input":{"task_id":"t%03d"}}]}}`, i, i))
+		}
+	}
+	for _, l := range lines {
+		require.NoError(t, store.ApplyLine("live", []byte(l)))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(streamsDir, "rebuilt.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644))
+	require.NoError(t, store.RebuildFromJSONL("rebuilt", 0))
+
+	want, err := store.List("live")
+	require.NoError(t, err)
+	got, err := store.List("rebuilt")
+	require.NoError(t, err)
+	require.Len(t, want, rebuildBatchLines/4)
+	assert.Equal(t, want, got)
 }
 
 // TestBackgroundTaskStore_RebuildFromJSONL writes a JSONL file with
