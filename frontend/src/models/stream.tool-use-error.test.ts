@@ -14,6 +14,18 @@ describe("stripToolUseErrorTag", () => {
     expect(stripToolUseErrorTag("<tool_use_error>line1\nline2</tool_use_error>\n")).toBe("line1\nline2");
   });
 
+  it("drops the model-facing explanation and schema JSON for unloaded deferred tools", () => {
+    const raw =
+      "<tool_use_error>InputValidationError: Monitor failed due to the following issue:\nThe required parameter `description` is missing\n\n" +
+      "This tool's schema was not sent to the API — it was not in the discovered-tool set derived from message history. " +
+      'Load the tool first: call ToolSearch with query "select:Monitor", then retry this call. ' +
+      'For reference, this tool\'s input schema is: {"type":"object","properties":{"description":{"type":"string"}}}</tool_use_error>';
+    const out = stripToolUseErrorTag(raw);
+    expect(out).toBe(
+      "InputValidationError: Monitor failed due to the following issue:\nThe required parameter `description` is missing\n\n（ツールのスキーマが未ロードのまま呼び出されました）",
+    );
+  });
+
   it("leaves text without the wrapping tag unchanged", () => {
     expect(stripToolUseErrorTag("ok")).toBe("ok");
     expect(stripToolUseErrorTag("prefix <tool_use_error>x</tool_use_error>")).toBe("prefix <tool_use_error>x</tool_use_error>");

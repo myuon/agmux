@@ -28,8 +28,11 @@ export function toolDescription(name: string, input: unknown): string | null {
     if ("description" in inp && inp.description) return String(inp.description);
     if ("command" in inp) return String(inp.command).split("\n")[0].slice(0, 120);
   }
-  if ((name === "Read" || name === "Write" || name === "Edit") && inp && "file_path" in inp) {
-    const fp = String(inp.file_path);
+  if ((name === "Read" || name === "Write" || name === "Edit") && inp) {
+    // Claude Code accepts `path` as an alias of `file_path`.
+    const raw = inp.file_path ?? inp.path;
+    if (typeof raw !== "string") return null;
+    const fp = raw;
     const parts = fp.split("/");
     return parts[parts.length - 1] || fp;
   }
@@ -120,6 +123,18 @@ const HANDBACK_MARKER = "[Subagent hand-back]";
 const HANDBACK_REPORT_START = "The report follows:";
 const REPORT_INDENT = "  ";
 
+// Lines the harness may put before the "[Subagent hand-back]" marker: the
+// tools-used note, a harness note, or SendMessage's "Resumed agent" JSON.
+function isHandbackPreambleLine(line: string): boolean {
+  const l = line.trim();
+  return (
+    l === "" ||
+    /^<tools-used-before-summary>[\s\S]*<\/tools-used-before-summary>$/.test(l) ||
+    l.startsWith("[Harness note, not part of the agent's report:") ||
+    (l.startsWith("{") && l.endsWith("}") && l.includes('"message":"Resumed agent.'))
+  );
+}
+
 /**
  * Claude Code wraps an Agent/Task tool_result in a "[Subagent hand-back]"
  * frame: an optional `<tools-used-before-summary>` note, a fixed preamble that
@@ -132,11 +147,9 @@ export function stripSubagentHandback(result: string): string {
   const lines = result.split("\n");
   const markerIdx = lines.findIndex((l) => l.startsWith(HANDBACK_MARKER));
   if (markerIdx < 0) return result;
-  // Only the optional tools-used note (or blank lines) may precede the marker;
+  // Only known harness lines (or blank lines) may precede the marker;
   // otherwise this is not the hand-back frame and nothing is stripped.
-  const preambleOk = lines
-    .slice(0, markerIdx)
-    .every((l) => l.trim() === "" || /^\s*<tools-used-before-summary>[\s\S]*<\/tools-used-before-summary>\s*$/.test(l));
+  const preambleOk = lines.slice(0, markerIdx).every(isHandbackPreambleLine);
   if (!preambleOk) return result;
   const startIdx = lines.findIndex((l, i) => i >= markerIdx && l.includes(HANDBACK_REPORT_START));
   if (startIdx < 0) return result;
@@ -154,4 +167,54 @@ export function stripSubagentHandback(result: string): string {
   const rest = lines.slice(i).join("\n");
   const body = report.join("\n").trim();
   return rest ? `${body}\n\n${rest}` : body;
+}
+
+// Both trailers are matched only at the end of the result, so the same text
+// quoted inside the report itself is left alone.
+const USAGE_TRAILER = /\n?<usage>([^<]*)<\/usage>\s*$/;
+const AGENT_ID_TRAILER = /(^|\n)(agentId: \S+) \(use SendMessage with [^\n]*\)\s*$/;
+
+/**
+ * Agent/Task tool_results end with trailers meant for the model:
+ * `agentId: X (use SendMessage with to: 'X', ... to continue this agent)` and
+ * `<usage>subagent_tokens: N\ntool_uses: M\nduration_ms: D</usage>`. This keeps
+ * the agentId and the usage numbers but drops the instruction in parentheses
+ * and the raw `<usage>` tags.
+ */
+export function formatAgentResultTrailers(result: string): string {
+  let body = result;
+  let usage: string | null = null;
+  const u = USAGE_TRAILER.exec(body);
+  if (u) {
+    usage = u[1].trim();
+    body = body.slice(0, u.index);
+  }
+  body = body.replace(AGENT_ID_TRAILER, "$1$2");
+  if (usage === null) return body;
+  return body ? `${body}\n${usage}` : usage;
+}
+
+/** Sentence the harness appends to a queued SendMessage result for the model. */
+const SEND_MESSAGE_RESEND_NOTE =
+  /\s*If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending\.\s*$/;
+
+/**
+ * SendMessage results are a JSON object such as
+ * `{"success":true,"message":"Message queued for delivery to <id> at its next tool round. If it finishes first, ...","pin":{...}}`.
+ * Returns just the human-readable message (without the resend instruction aimed
+ * at the model), or null when the result is not that JSON shape.
+ */
+export function formatSendMessageResult(result: string): string | null {
+  const trimmed = result.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const message = (parsed as Record<string, unknown>).message;
+  if (typeof message !== "string" || message.trim() === "") return null;
+  return message.replace(SEND_MESSAGE_RESEND_NOTE, "").trim();
 }

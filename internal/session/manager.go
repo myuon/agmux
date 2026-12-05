@@ -663,6 +663,16 @@ func (m *Manager) updateHolderPID(id string, pid int) {
 	}
 }
 
+// recordRespawnedHolder records the PID of a holder newly spawned by the
+// send-time auto-recovery and clears last_error. The error belonged to the
+// previous holder; once a fresh one is running it is stale, the same as after
+// Reconnect / Restart.
+func (m *Manager) recordRespawnedHolder(id string, pid int) {
+	if _, err := m.db.Exec("UPDATE sessions SET holder_pid = ?, last_error = NULL, updated_at = ? WHERE id = ?", pid, time.Now(), id); err != nil {
+		m.logger.Error("failed to record respawned holder", "sessionId", id, "pid", pid, "error", err)
+	}
+}
+
 // adoptLiveHolder connects to the session's holder recorded in the DB if that
 // process is still alive, registers it as the session's stream process and
 // returns it. It returns nil when there is no live holder or the connection
@@ -1878,7 +1888,7 @@ func (m *Manager) sendKeysWithImages(id string, text string, images []ImageData)
 			m.streamMu.Lock()
 			m.streamProcesses[id] = sp
 			m.streamMu.Unlock()
-			m.updateHolderPID(id, hsp.HolderPID())
+			m.recordRespawnedHolder(id, hsp.HolderPID())
 			return nil
 		}
 
@@ -1903,7 +1913,7 @@ func (m *Manager) sendKeysWithImages(id string, text string, images []ImageData)
 			m.streamMu.Lock()
 			m.streamProcesses[id] = sp
 			m.streamMu.Unlock()
-			m.updateHolderPID(id, hsp.HolderPID())
+			m.recordRespawnedHolder(id, hsp.HolderPID())
 			return nil
 		}
 
@@ -1928,7 +1938,7 @@ func (m *Manager) sendKeysWithImages(id string, text string, images []ImageData)
 		m.streamMu.Lock()
 		m.streamProcesses[id] = sp
 		m.streamMu.Unlock()
-		m.updateHolderPID(id, hsp.HolderPID())
+		m.recordRespawnedHolder(id, hsp.HolderPID())
 	}
 	return sp.SendWithImages(text, images)
 }
@@ -2264,12 +2274,12 @@ func (m *Manager) UpdateStatus(id string, status Status) error {
 	return err
 }
 
-// markWorkingIfIdle sets the session to working only when it is idle, and
-// reports whether it changed. Other statuses (waiting_input, paused, archived
-// ...) are left as they are.
-func (m *Manager) markWorkingIfIdle(id string) (bool, error) {
+// transitionStatus moves the session from `from` to `to` only when its current
+// status is `from`, and reports whether it changed. Other statuses are left as
+// they are.
+func (m *Manager) transitionStatus(id string, from, to Status) (bool, error) {
 	res, err := m.db.Exec("UPDATE sessions SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
-		string(StatusWorking), time.Now(), id, string(StatusIdle))
+		string(to), time.Now(), id, string(from))
 	if err != nil {
 		return false, err
 	}
@@ -2277,8 +2287,21 @@ func (m *Manager) markWorkingIfIdle(id string) (bool, error) {
 	if n == 0 {
 		return false, nil
 	}
-	m.fireStatusChange(id, StatusWorking, "")
+	m.fireStatusChange(id, to, "")
 	return true, nil
+}
+
+// markWorkingIfIdle sets the session to working only when it is idle, and
+// reports whether it changed. Other statuses (waiting_input, paused, archived
+// ...) are left as they are.
+func (m *Manager) markWorkingIfIdle(id string) (bool, error) {
+	return m.transitionStatus(id, StatusIdle, StatusWorking)
+}
+
+// MarkWorkingIfWaitingInput sets the session to working only when it is
+// waiting_input, and reports whether it changed.
+func (m *Manager) MarkWorkingIfWaitingInput(id string) (bool, error) {
+	return m.transitionStatus(id, StatusWaitingInput, StatusWorking)
 }
 
 // UpdateStatusWithError updates the session status and records the last error message.
