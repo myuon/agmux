@@ -110,7 +110,10 @@ func TestRemoteBrowserWSHandoffSelection(t *testing.T) {
 
 func TestCreateHandoffEscalation(t *testing.T) {
 	env := newSecretRequestTestEnv(t)
-	rb := &fakeRB{running: true, primary: map[string]string{"s1": "T1"}}
+	// Must not look like part of a timestamp ("...T12:10:00"): the broadcast is
+	// searched for it below.
+	const targetID = "handoff-target-id"
+	rb := &fakeRB{running: true, primary: map[string]string{"s1": targetID}}
 	env.s.remoteBrowser = rb
 
 	// No agent tab: a clear error, and no escalation is created.
@@ -143,7 +146,7 @@ func TestCreateHandoffEscalation(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		if _, target, err := env.s.escalations.PendingHandoff("h1"); err == nil {
-			if target != "T1" {
+			if target != targetID {
 				t.Fatalf("target = %s", target)
 			}
 			break
@@ -153,7 +156,7 @@ func TestCreateHandoffEscalation(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if b := drainBroadcasts(env.s.hub); !strings.Contains(b, `"handoff":true`) || strings.Contains(b, "T1") {
+	if b := drainBroadcasts(env.s.hub); !strings.Contains(b, `"handoff":true`) || strings.Contains(b, targetID) {
 		t.Fatalf("broadcast = %s", b)
 	}
 	if rec := doJSON(t, env.s, http.MethodPost, "/api/sessions/s1/escalate/respond", `{"id":"h1","response":"handoff_completed"}`); rec.Code != http.StatusOK {
