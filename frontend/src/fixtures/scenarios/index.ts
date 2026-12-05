@@ -29,6 +29,7 @@ import { webSearchReminderLines } from "./webSearchReminder";
 import { fetchedWebContentLines } from "./fetchedWebContent";
 import { systemReminderLines } from "./systemReminder";
 import { peerMessageLines } from "./peerMessage";
+import { sendMessageFailureLines } from "./sendMessageFailure";
 import { sendMessageResultsLines } from "./sendMessageResults";
 import { persistedOutputLines } from "./persistedOutput";
 import { mockSessions } from "./sessionListScenarios";
@@ -210,17 +211,17 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: peerMessageLines,
   },
   {
-    id: "send-message-results",
+    id: "sendmessage-failure",
     type: "stream",
-    label: "SendMessage Results",
-    description: "停止済みエージェントの再開・uds 送信失敗・別セッション宛て・宛先不明・再開不可の SendMessage 結果（モデル向けの案内を除いて表示）",
-    lines: sendMessageResultsLines,
+    label: "SendMessage Failure",
+    description: "SendMessage の送信失敗（success:false、is_error なし）をエラーとして表示",
+    lines: sendMessageFailureLines,
   },
   {
     id: "send-message-results",
     type: "stream",
     label: "SendMessage Results",
-    description: "停止済みエージェントの再開と uds 送信失敗の SendMessage 結果（モデル向けの案内を除いて表示）",
+    description: "停止済みエージェントの再開・uds 送信失敗・別セッション宛て・宛先不明・再開不可の SendMessage 結果（モデル向けの案内を除いて表示）",
     lines: sendMessageResultsLines,
   },
   {
