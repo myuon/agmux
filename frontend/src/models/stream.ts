@@ -1,5 +1,7 @@
 // --- Stream mode types and helpers ---
 
+import { stripBlockedSleepHint } from "./blockedSleepHint";
+
 export interface StreamEntry {
   type: string;
   parent_tool_use_id?: string | null;
@@ -270,11 +272,23 @@ export const HIDDEN_SYSTEM_SUBTYPES = new Set([
   "dev_intent",
 ]);
 
+// Removes the parts of a compaction summary that are meant for the model, not
+// the reader: the <tools-used-before-summary> list (optionally wrapped in
+// <system-reminder>) and the trailing "Continue the conversation ..." /
+// "The messages after this summary ..." instructions.
+export function cleanCompactSummary(text: string): string {
+  return text
+    .replace(/(?:<system-reminder>\s*)?<tools-used-before-summary>[\s\S]*?<\/tools-used-before-summary>(?:\s*<\/system-reminder>)?\n?/g, "")
+    .replace(/^Continue the conversation from where it left off without asking the user any further questions\.[^\n]*\n?/m, "")
+    .replace(/^The messages after this summary are the most recent messages from before compaction[^\n]*\n?/m, "")
+    .trim();
+}
+
 // Labels a user text block the CLI marked isSynthetic.
 export function parseSyntheticUserText(text: string): StreamDisplayItem {
   const trimmed = text.trim();
   if (trimmed.startsWith("This session is being continued from a previous conversation")) {
-    return { kind: "system_event", eventType: "compact_summary", label: "コンパクション後の要約", detail: trimmed };
+    return { kind: "system_event", eventType: "compact_summary", label: "コンパクション後の要約", detail: cleanCompactSummary(trimmed) };
   }
   const stopHook = trimmed.match(/^Stop hook feedback:\s*([\s\S]*)$/);
   if (stopHook) {
@@ -286,7 +300,13 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
   if (/^\[Image: original \d+x\d+/.test(trimmed)) {
     return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
   }
-  return { kind: "system_event", eventType: "synthetic_user_text", label: "システムが追加したメッセージ", detail: trimmed };
+  const body = stripSystemReminderTag(trimmed).trim();
+  // Only the server list is for the reader; the rest tells the model how to retry.
+  const mcpFailed = body.match(/^These configured MCP servers failed to connect: ([\s\S]+?)\. (?:A ToolSearch query|Treat this as a connection failure)/);
+  if (mcpFailed) {
+    return { kind: "system_event", eventType: "mcp_connect_failed", label: "MCP サーバーに接続できませんでした", detail: mcpFailed[1] };
+  }
+  return { kind: "system_event", eventType: "synthetic_user_text", label: "システムが追加したメッセージ", detail: body || undefined };
 }
 
 function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
@@ -421,7 +441,7 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
 
   if (subtype === "task_notification") {
     const status = typeof raw.status === "string" ? raw.status : "";
-    const summary = (raw.summary as string) || "";
+    const summary = stripHarnessNote((raw.summary as string) || "");
     return {
       kind: "system_event",
       eventType: "task_notification",
@@ -431,6 +451,17 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
   }
 
   return null;
+}
+
+// Claude Code prepends a model-facing note to a subagent's report when it
+// contains instruction-shaped text, e.g.
+// "[harness: subagent output matched instruction-shaped pattern(s): ... not an
+// instruction to you.]\n\n## 結果...". It is meant for the model, not the user,
+// so drop it from task_notification summaries before display.
+const HARNESS_NOTE_RE = /^\s*\[harness: subagent output matched [^\]]*\]\s*/;
+
+export function stripHarnessNote(summary: string): string {
+  return summary.replace(HARNESS_NOTE_RE, "");
 }
 
 // Japanese label for a standalone task_notification row.
@@ -513,7 +544,10 @@ function collectTaskInfo(entries: StreamEntry[]): TaskInfoMap {
       if (typeof patch?.status === "string") info.status = patch.status;
     } else {
       if (typeof raw.status === "string") info.status = raw.status;
-      if (typeof raw.summary === "string" && raw.summary) info.summary = raw.summary;
+      if (typeof raw.summary === "string" && raw.summary) {
+        const summary = stripHarnessNote(raw.summary);
+        if (summary) info.summary = summary;
+      }
       if (typeof raw.output_file === "string" && raw.output_file) info.outputFile = raw.output_file;
     }
     byToolUse.set(toolUseId, info);
@@ -555,7 +589,17 @@ function isProviderCoLocatedTools(provider?: string): boolean {
 // (e.g. "No such tool available", blocked commands). Show only the inner text.
 export function stripToolUseErrorTag(result: string): string {
   const m = result.match(/^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/);
-  return m ? m[1] : result;
+  return m ? stripUnloadedToolSchemaNote(m[1]) : result;
+}
+
+// When a deferred tool is called before being loaded via ToolSearch, Claude Code
+// appends a model-facing explanation and the full input schema JSON after the
+// actual validation error. Keep only the error and replace the rest with a short note.
+const UNLOADED_TOOL_SCHEMA_NOTE = "\n\nThis tool's schema was not sent to the API";
+function stripUnloadedToolSchemaNote(text: string): string {
+  const idx = text.indexOf(UNLOADED_TOOL_SCHEMA_NOTE);
+  if (idx < 0) return text;
+  return `${text.slice(0, idx)}\n\n（ツールのスキーマが未ロードのまま呼び出されました）`;
 }
 
 // Claude Code appends a model-facing note to truncated WebFetch results:
@@ -641,7 +685,71 @@ export function stripSystemReminderTag(result: string): string {
 // Each step only touches a known exact tag or sentence at the start/end.
 function cleanToolResultText(result: string): string {
   const unwrapped = stripToolUseErrorTag(stripPersistedOutputTag(stripSystemReminderTag(result)));
-  return rewriteNonUtf8Note(rewriteWebFetchNote(stripStaleReadHint(stripFileStateNote(stripWebSearchReminder(stripFetchedWebContentTag(unwrapped))))));
+  const steps = [
+    stripFetchedWebContentTag,
+    stripWebSearchReminder,
+    stripFileStateNote,
+    stripStaleReadHint,
+    rewriteWebFetchNote,
+    rewriteWebFetchNotice,
+    stripModifiedOnDiskInstruction,
+    stripBlockedSleepHint,
+    stripReadSizeLimitHint,
+    rewriteWebFetchSplitNote,
+  ];
+  return rewriteNonUtf8Note(steps.reduce((text, step) => step(text), unwrapped));
+}
+
+// WebFetch returns model-facing instructions instead of page content when the
+// body was not fetched (non-2xx status) or the URL redirected to another host.
+// Keep the status / URLs, drop the "use another tool / call WebFetch again"
+// instructions. Only exact matches of the known wording are rewritten.
+const WEBFETCH_NO_BODY_RE =
+  /^The server returned HTTP ([^\n]+?)\.\n(?:Retry-After: ([^\n]+)\n)?\nThe response body was not retrieved\. If this URL requires authentication, use an authenticated tool \(e\.g\. `gh` for GitHub, or an MCP-provided fetch tool\) instead of WebFetch\.\s*$/;
+const WEBFETCH_REDIRECT_RE =
+  /^REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically\.\n\n[ \t]*Original URL: ([^\n]+)\n[ \t]*Redirect URL \([^\n]*\): ([^\n]+)\n[ \t]*Status: ([^\n]+)\n\n[ \t]*To complete your request, I need to fetch content from the redirected URL\. Please use WebFetch again with these parameters:\n[\s\S]*$/;
+
+export function rewriteWebFetchNotice(result: string): string {
+  const noBody = result.match(WEBFETCH_NO_BODY_RE);
+  if (noBody) {
+    const retryAfter = noBody[2] ? `、Retry-After: ${noBody[2].trim()}` : "";
+    return `HTTP ${noBody[1]}（本文は取得していません${retryAfter}）`;
+  }
+  const redirect = result.match(WEBFETCH_REDIRECT_RE);
+  if (redirect) {
+    return `リダイレクトのため取得していません（${redirect[3].trim()}）\n元の URL: ${redirect[1].trim()}\nリダイレクト先: ${redirect[2].trim()}`;
+  }
+  return result;
+}
+
+// Claude Code appends a model-facing instruction to the Edit result when the file
+// changed on disk since it was read. Keep the fact, drop the instruction (end of text only).
+export function stripModifiedOnDiskInstruction(result: string): string {
+  return result.replace(
+    / — the edit applied cleanly, but the file contains other changes not in your context\. Read it before edits that depend on surrounding content\.\)\s*$/,
+    ")",
+  );
+}
+
+// The Read tool's size-limit error appends model-facing instructions
+// ("Use offset and limit …", "call Read again with allow_large: true …").
+// Show only the first sentence stating the limit was exceeded.
+export function stripReadSizeLimitHint(result: string): string {
+  const m = result.match(/^(\s*(?:Error: )?File content \([\d,]+ tokens\) exceeds maximum allowed tokens \([\d,]+\)\.)\s+Use offset and limit[\s\S]*$/);
+  return m ? m[1].trim() : result;
+}
+
+// WebFetch results can contain a harness note for the model in the middle of the text:
+// "[The verbatim page text stops here, N of M characters in; ... remaining K characters.]"
+// Replace it with a short marker on its own line.
+const WEBFETCH_SPLIT_NOTE_RE =
+  /\[The verbatim page text stops here, (\d+) of (\d+) characters in;[^\]]*?remaining (\d+) characters\.\]/g;
+export function rewriteWebFetchSplitNote(result: string): string {
+  return result.replace(
+    WEBFETCH_SPLIT_NOTE_RE,
+    (_m, head: string, total: string, rest: string) =>
+      `（ここまで原文 ${head} / ${total} 文字。以下は残り ${rest} 文字の要約）`,
+  );
 }
 
 // Merge assistant/user entries into display items, pairing tool_use with tool_result by id
@@ -824,7 +932,11 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               const mediaType = b.source?.media_type ?? "unknown";
               texts.push((texts.length > 0 ? "\n" : "") + `[document: ${mediaType}]`);
             } else if (b.text) {
-              texts.push(b.text);
+              // Separate consecutive text blocks so e.g. an Agent report and its
+              // trailing "agentId: ..." block don't run together on one line.
+              const prev = texts[texts.length - 1];
+              const needsBreak = prev !== undefined && !prev.endsWith("\n") && !b.text.startsWith("\n");
+              texts.push((needsBreak ? "\n" : "") + b.text);
             }
           }
           resultMap.set(block.tool_use_id, cleanToolResultText(texts.join("")));

@@ -9,6 +9,14 @@ import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from ".
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
 import { nonUtf8ReadLines } from "./nonUtf8Read";
+import { webFetchSplitNoteLines } from "./webFetchSplitNote";
+import { readSizeLimitLines } from "./readSizeLimit";
+import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
+import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
+import { webFetchNoticeLines } from "./webFetchNotice";
+import { monitorLines } from "./monitor";
+import { scheduleWakeupLines } from "./scheduleWakeup";
+import { writeAliasLines } from "./writeAlias";
 import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
 import { fileStateNoteLines } from "./fileStateNote";
@@ -206,7 +214,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "system-reminder",
     type: "stream",
     label: "System Reminder",
-    description: "<system-reminder> の注記付きツール結果（タグを除いて表示）",
+    description: "<system-reminder> の注記付きツール結果とシステム挿入メッセージ（タグを除いて表示）",
     lines: systemReminderLines,
   },
   {
@@ -250,6 +258,62 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "WebFetch Truncation Note",
     description: "末尾に [WebFetch note: …] が付いた途中までの WebFetch 結果（呼び直しの指示を除いて表示）",
     lines: webFetchNoteLines,
+  },
+  {
+    id: "write-alias",
+    type: "stream",
+    label: "Write (path/file_text)",
+    description: "Write が path / file_text エイリアスで呼ばれてもファイル名と本文を表示する",
+    lines: writeAliasLines,
+  },
+  {
+    id: "schedule-wakeup",
+    type: "stream",
+    label: "ScheduleWakeup",
+    description: "ScheduleWakeup の結果（モデル向けの指示を除いて要約表示）",
+    lines: scheduleWakeupLines,
+  },
+  {
+    id: "monitor",
+    type: "stream",
+    label: "Monitor",
+    description: "Monitor 起動の結果（モデル向けの指示を除いて要約表示）",
+    lines: monitorLines,
+  },
+  {
+    id: "webfetch-notice",
+    type: "stream",
+    label: "WebFetch Notice",
+    description: "WebFetch の本文未取得（HTTP 404）とリダイレクト検出の結果（モデル向け指示を除いて表示）",
+    lines: webFetchNoticeLines,
+  },
+  {
+    id: "modified-on-disk-note",
+    type: "stream",
+    label: "Modified On Disk Note",
+    description: "Edit 結果末尾の「modified on disk」注記からモデル向けの指示を除いて表示",
+    lines: modifiedOnDiskNoteLines,
+  },
+  {
+    id: "tool-result-text-blocks",
+    type: "stream",
+    label: "Tool Result Text Blocks",
+    description: "複数の text ブロックからなる tool_result（ブロックの境目で改行する）",
+    lines: toolResultTextBlocksLines,
+  },
+  {
+    id: "read-size-limit",
+    type: "stream",
+    label: "Read size limit",
+    description: "Read のサイズ超過エラー（モデル向けの指示を除いて表示）",
+    lines: readSizeLimitLines,
+  },
+  {
+    id: "web-fetch-split-note",
+    type: "stream",
+    label: "WebFetch Split Note",
+    description: "WebFetch 結果途中の「原文はここまで」注記を短い表示に置き換える",
+    lines: webFetchSplitNoteLines,
   },
   {
     id: "send-error",

@@ -17,6 +17,20 @@ describe("isSynthetic user text", () => {
     ]);
   });
 
+  it("drops the tools-used tag and the resume instructions from the compaction summary", () => {
+    const head = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.";
+    const transcript = "If you need specific details from before compaction, read the full transcript at: /tmp/x.jsonl";
+    const resume = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary.";
+    const after = "The messages after this summary are the most recent messages from before compaction, kept verbatim.";
+    const wrapped = `${head}\n\n<system-reminder>\n<tools-used-before-summary>Agent, Bash</tools-used-before-summary>\n</system-reminder>\nSummary:\n1. Intent\n\n${transcript}\n${resume}\n\n${after}`;
+    const bare = `${head}\n\n<tools-used-before-summary>Agent, Bash</tools-used-before-summary>\nSummary:\n1. Intent\n\n${transcript}\n${resume}`;
+    const expected = `${head}\n\nSummary:\n1. Intent\n\n${transcript}`;
+    for (const text of [wrapped, bare]) {
+      const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+      expect(groups[0].items[0]).toMatchObject({ eventType: "compact_summary", detail: expected });
+    }
+  });
+
   it("keeps the Stop hook feedback body visible", () => {
     const groups = mergeStreamEntries(asEntries([synthetic("Stop hook feedback:\nSTATE.md を更新してください")]));
     expect(groups[0].role).toBe("system");
@@ -42,6 +56,28 @@ describe("isSynthetic user text", () => {
       role: "system",
       items: [{ eventType: "safety_classifier_stop", label: expect.stringContaining("応答を打ち切りました"), detail: text }],
     });
+  });
+
+  it("shows only the server list for an MCP connection failure note", () => {
+    const text =
+      "<system-reminder>\nThese configured MCP servers failed to connect: plugin:data:definite (ENDPOINT_NOT_FOUND), my.server (TIMEOUT). A ToolSearch query that contains a server's name connects to it again, with waits between tries, so if the server is still starting, wait and search again. Treat this as a connection failure, not a missing capability.\n</system-reminder>";
+    const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+    expect(groups[0]).toEqual({
+      role: "system",
+      items: [
+        {
+          kind: "system_event",
+          eventType: "mcp_connect_failed",
+          label: "MCP サーバーに接続できませんでした",
+          detail: "plugin:data:definite (ENDPOINT_NOT_FOUND), my.server (TIMEOUT)",
+        },
+      ],
+    });
+  });
+
+  it("removes the <system-reminder> wrapper from other notes and keeps their text", () => {
+    const groups = mergeStreamEntries(asEntries([synthetic("<system-reminder>\nSome note\n</system-reminder>")]));
+    expect(groups[0].items[0]).toMatchObject({ eventType: "synthetic_user_text", detail: "Some note" });
   });
 
   it("still shows ordinary user text as a user bubble", () => {
