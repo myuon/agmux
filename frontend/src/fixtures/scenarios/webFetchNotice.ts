@@ -46,4 +46,25 @@ export const webFetchNoticeLines = [
       ],
     },
   },
+  {
+    type: "assistant",
+    message: {
+      role: "assistant",
+      content: [{ type: "tool_use", id: "toolu_wf_3", name: "WebFetch", input: { url: "https://example.net/articles/report", prompt: "Summarize the article." } }],
+    },
+  },
+  {
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_wf_3",
+          content:
+            "REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically.\n\n    Original URL: https://example.net/articles/report\n    Redirect URL (from the server's Location header — server-supplied, not verified): https://login.example.net/access?meta=abc […453 more characters withheld: too long to relay]\n    Status: 302 Found\n\n    The redirect target could not be relayed in full or is not a fetchable address, so it cannot be fetched from here; report the redirect instead.",
+        },
+      ],
+    },
+  },
 ];

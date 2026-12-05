@@ -8,13 +8,18 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { toolRejectedLines } from "./toolRejected";
+import { worktreeIsolationLines } from "./worktreeIsolation";
+import { nonUtf8ReadLines } from "./nonUtf8Read";
 import { webFetchSplitNoteLines } from "./webFetchSplitNote";
 import { readSizeLimitLines } from "./readSizeLimit";
 import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
 import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
+import { taskSummaryHarnessNoteLines } from "./taskSummaryHarnessNote";
 import { monitorLines } from "./monitor";
 import { scheduleWakeupLines } from "./scheduleWakeup";
+import { taskStopLines } from "./taskStop";
 import { writeAliasLines } from "./writeAlias";
 import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
@@ -211,11 +216,25 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: toolUseErrorLines,
   },
   {
+    id: "tool-rejected",
+    type: "stream",
+    label: "Tool Rejected",
+    description: "ユーザーによるツール実行の拒否（モデル向けの指示を除いて表示）",
+    lines: toolRejectedLines,
+  },
+  {
     id: "system-reminder",
     type: "stream",
     label: "System Reminder",
-    description: "<system-reminder> の注記付きツール結果（タグを除いて表示）",
+    description: "<system-reminder> の注記付きツール結果とシステム挿入メッセージ（タグを除いて表示）",
     lines: systemReminderLines,
+  },
+  {
+    id: "non-utf8-read",
+    type: "stream",
+    label: "Non UTF-8 Read",
+    description: "UTF-8 でないファイルの Read 結果（モデル向けの注記を短い表示に置き換え）",
+    lines: nonUtf8ReadLines,
   },
   {
     id: "fetched-web-content",
@@ -267,6 +286,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: scheduleWakeupLines,
   },
   {
+    id: "task-stop",
+    type: "stream",
+    label: "TaskStop",
+    description: "TaskStop の結果（JSON ではなくタスク ID とコマンドを表示）",
+    lines: taskStopLines,
+  },
+  {
     id: "monitor",
     type: "stream",
     label: "Monitor",
@@ -279,6 +305,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "WebFetch Notice",
     description: "WebFetch の本文未取得（HTTP 404）とリダイレクト検出の結果（モデル向け指示を除いて表示）",
     lines: webFetchNoticeLines,
+  },
+  {
+    id: "task-summary-harness-note",
+    type: "stream",
+    label: "Task Summary Harness Note",
+    description: "サブエージェントの完了通知の末尾に付くモデル向け注記を除いて表示",
+    lines: taskSummaryHarnessNoteLines,
   },
   {
     id: "modified-on-disk-note",
@@ -300,6 +333,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Read size limit",
     description: "Read のサイズ超過エラー（モデル向けの指示を除いて表示）",
     lines: readSizeLimitLines,
+  },
+  {
+    id: "worktree-isolation",
+    type: "stream",
+    label: "Worktree isolation refusal",
+    description: "worktree 隔離による Bash の拒否エラー（モデル向けの指示を除いて表示）",
+    lines: worktreeIsolationLines,
   },
   {
     id: "web-fetch-split-note",

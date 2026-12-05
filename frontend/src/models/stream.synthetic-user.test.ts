@@ -77,10 +77,41 @@ describe("isSynthetic user text", () => {
     }
   });
 
-  it("still shows ordinary user text as a user bubble", () => {
-    const groups = mergeStreamEntries(
-      asEntries([{ type: "user", message: { role: "user", content: [{ type: "text", text: "hello" }] } }]),
-    );
-    expect(groups).toEqual([{ role: "user", items: [{ kind: "text", text: "hello" }] }]);
+  it("does not label a continuation prompt followed by other text", () => {
+    for (const text of [
+      "[Your previous response had no visible output. Please continue and produce a user-visible response.]\nextra",
+      "Output token limit hit. Something else.",
+    ]) {
+      const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+      expect(groups[0].items[0]).toMatchObject({ eventType: "synthetic_user_text", detail: text });
+    }
   });
+  it("shows only the server list for an MCP connection failure note", () => {
+    const text =
+      "<system-reminder>\nThese configured MCP servers failed to connect: plugin:data:definite (ENDPOINT_NOT_FOUND), my.server (TIMEOUT). A ToolSearch query that contains a server's name connects to it again, with waits between tries, so if the server is still starting, wait and search again. Treat this as a connection failure, not a missing capability.\n</system-reminder>";
+    const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+    expect(groups[0]).toEqual({
+      role: "system",
+      items: [
+        {
+          kind: "system_event",
+          eventType: "mcp_connect_failed",
+          label: "MCP サーバーに接続できませんでした",
+          detail: "plugin:data:definite (ENDPOINT_NOT_FOUND), my.server (TIMEOUT)",
+        },
+      ],
+    });
+  });
+
+  it("removes the <system-reminder> wrapper from other notes and keeps their text", () => {
+    const groups = mergeStreamEntries(asEntries([synthetic("<system-reminder>\nSome note\n</system-reminder>")]));
+    expect(groups[0].items[0]).toMatchObject({ eventType: "synthetic_user_text", detail: "Some note" });
+  });
+
+  it("still shows ordinary user text as a user bubble", () => {
+  const groups = mergeStreamEntries(
+    asEntries([{ type: "user", message: { role: "user", content: [{ type: "text", text: "hello" }] } }]),
+  );
+  expect(groups).toEqual([{ role: "user", items: [{ kind: "text", text: "hello" }] }]);
+});
 });
