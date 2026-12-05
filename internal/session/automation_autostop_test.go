@@ -3,6 +3,7 @@ package session
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -344,6 +345,58 @@ func TestAutoStop_FallbackStopsAfterSilence(t *testing.T) {
 	id, _ := createAutoSession(t, m, rec, "auto-silent")
 	writeStreamFile(t, id)
 	// First check sees recent output and rechecks later; by then it is silent.
+	waitStatus(t, m, id, StatusArchived)
+}
+
+func writeWakeupStream(t *testing.T, id string, wake time.Time) {
+	t.Helper()
+	path := writeStreamFile(t, id)
+	line := fmt.Sprintf(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"Next wakeup scheduled"}]},"tool_use_result":{"scheduledFor":%d,"clampedDelaySeconds":2400}}`, wake.UnixMilli())
+	if err := os.WriteFile(path, []byte(line+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Make the output old so only the pending wakeup can keep the session.
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A session waiting on a ScheduleWakeup that has not fired yet is not stopped
+// by the fallback; it is checked again after the wakeup time.
+func TestAutoStop_FallbackWaitsForPendingWakeup(t *testing.T) {
+	m, rec := autoStopTestManager(t)
+	m.autoStopMaxRuntime = 200 * time.Millisecond
+	m.autoStopIdleWindow = 100 * time.Millisecond
+	m.autoStopWakeupGrace = 50 * time.Millisecond
+	id, _ := createAutoSession(t, m, rec, "auto-wakeup")
+	writeWakeupStream(t, id, time.Now().Add(700*time.Millisecond))
+	time.Sleep(500 * time.Millisecond)
+	if s, _ := m.Get(id); s == nil || s.Status == StatusArchived {
+		t.Fatalf("session with a pending wakeup was stopped by the fallback")
+	}
+	// The wakeup passed without new output: the next check stops it.
+	waitStatus(t, m, id, StatusArchived)
+}
+
+// A wakeup in the past does not postpone the fallback.
+func TestAutoStop_FallbackIgnoresFiredWakeup(t *testing.T) {
+	m, rec := autoStopTestManager(t)
+	m.autoStopMaxRuntime = 50 * time.Millisecond
+	m.autoStopIdleWindow = 100 * time.Millisecond
+	id, _ := createAutoSession(t, m, rec, "auto-fired")
+	writeWakeupStream(t, id, time.Now().Add(-time.Minute))
+	waitStatus(t, m, id, StatusArchived)
+}
+
+// Pending wakeups do not postpone the fallback past the hard limit.
+func TestAutoStop_FallbackWakeupHardLimit(t *testing.T) {
+	m, rec := autoStopTestManager(t)
+	m.autoStopMaxRuntime = 50 * time.Millisecond
+	m.autoStopIdleWindow = 100 * time.Millisecond
+	m.autoStopHardLimit = time.Nanosecond
+	id, _ := createAutoSession(t, m, rec, "auto-hard")
+	writeWakeupStream(t, id, time.Now().Add(time.Hour))
 	waitStatus(t, m, id, StatusArchived)
 }
 

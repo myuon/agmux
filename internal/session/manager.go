@@ -62,11 +62,13 @@ type Manager struct {
 	// autoStop tracks automation-created sessions that are still "armed" for
 	// auto-stop (see automation_autostop.go). Presence in the map means armed;
 	// the value is the max-runtime fallback timer. In-memory only.
-	autoStopMu         sync.Mutex
-	autoStop           map[string]*time.Timer
-	autoStopDelay      time.Duration // 0 = defaultAutoStopDelay
-	autoStopMaxRuntime time.Duration // 0 = defaultAutoStopMaxRuntime
-	autoStopIdleWindow time.Duration // silence required before the fallback stops a session
+	autoStopMu          sync.Mutex
+	autoStop            map[string]*time.Timer
+	autoStopDelay       time.Duration // 0 = defaultAutoStopDelay
+	autoStopMaxRuntime  time.Duration // 0 = defaultAutoStopMaxRuntime
+	autoStopIdleWindow  time.Duration // silence required before the fallback stops a session
+	autoStopWakeupGrace time.Duration // 0 = defaultAutoStopWakeupGrace
+	autoStopHardLimit   time.Duration // 0 = defaultAutoStopHardLimit
 	// startHolderFn overrides StartHolderStreamProcess in tests (nil = real spawn).
 	startHolderFn func(opts StreamOpts, provider Provider) (*HolderStreamProcess, error)
 }
