@@ -617,6 +617,17 @@ export function rewriteWebFetchNote(result: string): string {
   return body ? `${body}\n\n${note}` : note;
 }
 
+// Claude Code appends a model-facing note to Read results of non-UTF-8 files:
+// "[This file is not valid UTF-8: it uses a legacy encoding ... Edit and Write will refuse it: ... convert it to UTF-8.]"
+// Keep the fact (it explains U+FFFD in the body) but drop the instructions.
+export function rewriteNonUtf8Note(result: string): string {
+  const m = result.match(/\n*\[This file is not valid UTF-8: [^\]]*\bEdit and Write will refuse it: [^\]]*\]\s*$/);
+  if (!m) return result;
+  const body = result.slice(0, m.index);
+  const note = "（このファイルは UTF-8 ではありません。読めないバイトは U+FFFD で表示されています）";
+  return body ? `${body}\n\n${note}` : note;
+}
+
 // Claude Code appends a model-facing hint to Bash results when the command
 // changed files the model had read before, e.g.
 // "[This command modified 1 file you've previously read: a.ts. Call Read before editing.]".
@@ -685,6 +696,7 @@ function cleanToolResultText(result: string): string {
     stripBlockedSleepHint,
     stripReadSizeLimitHint,
     rewriteWebFetchSplitNote,
+    rewriteNonUtf8Note,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
 }
