@@ -211,9 +211,15 @@ export function formatAgentResultTrailers(result: string): string {
   return body ? `${body}\n${usage}` : usage;
 }
 
-/** Sentence the harness appends to a queued SendMessage result for the model. */
-const SEND_MESSAGE_RESEND_NOTE =
-  /\s*If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending\.\s*$/;
+/** Guidance the harness appends to SendMessage results for the model, not the user. */
+const SEND_MESSAGE_MODEL_NOTES: RegExp[] = [
+  // Queued for a running agent.
+  /\s*If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending\.\s*$/,
+  // A stopped agent was resumed: the notification promise and the output file path.
+  /\s*You'll be notified when it finishes\.(?:\s*Output:\s*\S+)?\s*$/,
+  // Sending to a stale uds socket failed: the explanation and the ListAgents instruction.
+  /\s*— the peer process may have restarted, so this socket path is stale\. Call ListAgents to get the current address\.\s*$/,
+];
 
 /**
  * SendMessage results are a JSON object such as
@@ -233,5 +239,5 @@ export function formatSendMessageResult(result: string): string | null {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const message = (parsed as Record<string, unknown>).message;
   if (typeof message !== "string" || message.trim() === "") return null;
-  return message.replace(SEND_MESSAGE_RESEND_NOTE, "").trim();
+  return SEND_MESSAGE_MODEL_NOTES.reduce((text, note) => text.replace(note, ""), message).trim();
 }
