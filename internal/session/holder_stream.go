@@ -2,6 +2,7 @@ package session
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,11 +33,38 @@ type streamEvent struct {
 	Patch   json.RawMessage `json:"patch"`
 }
 
-// parseStreamEvent parses the type and subtype from a JSONL line.
-// Returns zero value if the line is not valid JSON.
+// typeOnlyEvents are the event types for which callers of parseStreamEvent
+// and isTransientStreamLine need nothing but the type.
+var typeOnlyEvents = []string{"stream_event", "user", "assistant", "tool_progress"}
+
+// leadingTypeOnlyEvent returns the type of a line that starts with
+// {"type":"<one of typeOnlyEvents>", or "" for any other line. These lines are
+// the bulk of a stream file, and decoding each of them took most of the time
+// needed to load the files at daemon startup. The rest of the line is not
+// validated.
+func leadingTypeOnlyEvent(line []byte) string {
+	rest, ok := bytes.CutPrefix(line, []byte(`{"type":"`))
+	if !ok {
+		return ""
+	}
+	for _, typ := range typeOnlyEvents {
+		if len(rest) > len(typ) && rest[len(typ)] == '"' && string(rest[:len(typ)]) == typ {
+			return typ
+		}
+	}
+	return ""
+}
+
+// parseStreamEvent parses the type and subtype from a JSONL line. For
+// typeOnlyEvents only Type may be set.
+// Returns zero value if the line is not valid JSON, except that a line
+// recognized by leadingTypeOnlyEvent is not validated.
 func parseStreamEvent(line []byte) streamEvent {
 	if len(line) == 0 || line[0] != '{' {
 		return streamEvent{}
+	}
+	if typ := leadingTypeOnlyEvent(line); typ != "" {
+		return streamEvent{Type: typ}
 	}
 	var ev streamEvent
 	if json.Unmarshal(line, &ev) != nil {
@@ -813,6 +841,9 @@ func (sp *HolderStreamProcess) readLoop() {
 func isTransientStreamLine(normalized []byte) bool {
 	if len(normalized) == 0 || normalized[0] != '{' {
 		return false
+	}
+	if typ := leadingTypeOnlyEvent(normalized); typ != "" {
+		return typ == "stream_event" || typ == "tool_progress"
 	}
 	var peek struct {
 		Type    string `json:"type"`
