@@ -204,28 +204,23 @@ func (s *Store) DeleteTask(automationID string, id int64) error {
 // to runID (nil when the run is not known yet). It returns nil when there is
 // no pending task.
 func (s *Store) NextTask(automationID string, runID *int64) (*Task, error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, fmt.Errorf("begin: %w", err)
-	}
-	defer tx.Rollback()
-	row := tx.QueryRow(`SELECT `+taskColumns+` FROM automation_tasks WHERE automation_id = ? AND status = 'pending' ORDER BY id ASC LIMIT 1`, automationID)
-	t, err := scanTask(row)
+	// A single statement, not SELECT then UPDATE in a transaction: upgrading a
+	// read snapshot that another writer has outdated fails immediately with
+	// "database is locked", bypassing busy_timeout.
+	var id int64
+	err := s.db.QueryRow(
+		`UPDATE automation_tasks SET status = 'in_progress', run_id = ?, updated_at = ?
+		 WHERE id = (SELECT id FROM automation_tasks WHERE automation_id = ? AND status = 'pending' ORDER BY id ASC LIMIT 1)
+		 RETURNING id`,
+		runID, time.Now(), automationID,
+	).Scan(&id)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("query next task: %w", err)
+		return nil, fmt.Errorf("take next task: %w", err)
 	}
-	now := time.Now()
-	if _, err := tx.Exec(`UPDATE automation_tasks SET status = 'in_progress', run_id = ?, updated_at = ? WHERE id = ?`, runID, now, t.ID); err != nil {
-		return nil, fmt.Errorf("update next task: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit: %w", err)
-	}
-	t.Status, t.RunID, t.UpdatedAt = TaskInProgress, runID, now
-	return t, nil
+	return s.GetTask(automationID, id)
 }
 
 // FinishTask marks a task done or failed and records the result.

@@ -5,6 +5,7 @@ import { summarizeBashBackgroundResult } from "../../models/bashBackground";
 import { summarizeAsyncAgentLaunch } from "../../models/asyncAgent";
 import { langFromPath, parseNumberedLines, type CodeLang } from "../../models/codeView";
 import { summarizeScheduleWakeupResult } from "../../models/scheduleWakeup";
+import { summarizeTaskStopResult } from "../../models/taskStop";
 import { isAgentToolName } from "../../models/stream";
 import { formatAgentResultTrailers, formatSendMessageResult, stripSubagentHandback } from "../../models/tool";
 
@@ -150,6 +151,8 @@ export function ToolResultView({ toolName, input, result, isError }: {
   if (monitorSummary) return <pre className={plainOutputClass}>{monitorSummary}</pre>;
   const wakeupSummary = toolName === "ScheduleWakeup" && !isError ? summarizeScheduleWakeupResult(result) : null;
   if (wakeupSummary) return <pre className={plainOutputClass}>{wakeupSummary}</pre>;
+  const taskStopSummary = toolName === "TaskStop" && !isError ? summarizeTaskStopResult(result) : null;
+  if (taskStopSummary) return <pre className={plainOutputClass}>{taskStopSummary.slice(0, 2000)}</pre>;
   const bgSummary = toolName === "Bash" && !isError ? summarizeBashBackgroundResult(result) : null;
   if (bgSummary) {
     const output = bgSummary.output.slice(0, 2000);
