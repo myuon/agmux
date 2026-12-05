@@ -123,16 +123,31 @@ const HANDBACK_MARKER = "[Subagent hand-back]";
 const HANDBACK_REPORT_START = "The report follows:";
 const REPORT_INDENT = "  ";
 
-// Lines the harness may put before the "[Subagent hand-back]" marker: the
-// tools-used note, a harness note, or SendMessage's "Resumed agent" JSON.
-function isHandbackPreambleLine(line: string): boolean {
-  const l = line.trim();
-  return (
-    l === "" ||
-    /^<tools-used-before-summary>[\s\S]*<\/tools-used-before-summary>$/.test(l) ||
-    l.startsWith("[Harness note, not part of the agent's report:") ||
-    (l.startsWith("{") && l.endsWith("}") && l.includes('"message":"Resumed agent.'))
-  );
+// Bracketed notes the harness may put before the "[Subagent hand-back]" marker.
+// A note can span several lines (e.g. a list of files WebFetch saved) and ends
+// at the first line that closes the bracket.
+const HANDBACK_NOTE_STARTS = [
+  "[Harness note, not part of the agent's report:",
+  "[harness: subagent output matched instruction-shaped pattern(s):",
+];
+
+// True when every line is something the harness puts before the marker: the
+// tools-used note, a bracketed note, or SendMessage's "Resumed agent" JSON.
+function isHandbackPreamble(lines: string[]): boolean {
+  let inNote = false;
+  for (const line of lines) {
+    const l = line.trim();
+    if (inNote || HANDBACK_NOTE_STARTS.some((s) => l.startsWith(s))) {
+      inNote = !l.endsWith("]");
+      continue;
+    }
+    const known =
+      l === "" ||
+      /^<tools-used-before-summary>[\s\S]*<\/tools-used-before-summary>$/.test(l) ||
+      (l.startsWith("{") && l.endsWith("}") && l.includes('"message":"Resumed agent.'));
+    if (!known) return false;
+  }
+  return !inNote;
 }
 
 /**
@@ -149,8 +164,7 @@ export function stripSubagentHandback(result: string): string {
   if (markerIdx < 0) return result;
   // Only known harness lines (or blank lines) may precede the marker;
   // otherwise this is not the hand-back frame and nothing is stripped.
-  const preambleOk = lines.slice(0, markerIdx).every(isHandbackPreambleLine);
-  if (!preambleOk) return result;
+  if (!isHandbackPreamble(lines.slice(0, markerIdx))) return result;
   const startIdx = lines.findIndex((l, i) => i >= markerIdx && l.includes(HANDBACK_REPORT_START));
   if (startIdx < 0) return result;
   const head = lines[startIdx];
@@ -170,9 +184,12 @@ export function stripSubagentHandback(result: string): string {
 }
 
 // Both trailers are matched only at the end of the result, so the same text
-// quoted inside the report itself is left alone.
+// quoted inside the report itself is left alone. With `isolation: "worktree"`
+// the harness puts `worktreePath:` / `worktreeBranch:` lines between the
+// agentId line and `<usage>`, so only those known lines may follow it.
 const USAGE_TRAILER = /\n?<usage>([^<]*)<\/usage>\s*$/;
-const AGENT_ID_TRAILER = /(^|\n)(agentId: \S+) \(use SendMessage with [^\n]*\)\s*$/;
+const AGENT_ID_TRAILER =
+  /(^|\n)(agentId: \S+) \(use SendMessage with [^\n]*\)((?:\n(?:worktreePath|worktreeBranch): [^\n]*)*)\s*$/;
 
 /**
  * Agent/Task tool_results end with trailers meant for the model:
@@ -189,14 +206,30 @@ export function formatAgentResultTrailers(result: string): string {
     usage = u[1].trim();
     body = body.slice(0, u.index);
   }
-  body = body.replace(AGENT_ID_TRAILER, "$1$2");
+  body = body.replace(AGENT_ID_TRAILER, "$1$2$3");
   if (usage === null) return body;
   return body ? `${body}\n${usage}` : usage;
 }
 
-/** Sentence the harness appends to a queued SendMessage result for the model. */
-const SEND_MESSAGE_RESEND_NOTE =
-  /\s*If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending\.\s*$/;
+/**
+ * Guidance the harness appends to SendMessage results for the model, not the user.
+ * Each pattern is replaced with the paired text (empty to drop it).
+ */
+const SEND_MESSAGE_MODEL_NOTES: [RegExp, string][] = [
+  // Queued for a running agent.
+  [/\s*If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending\.\s*$/, ""],
+  // A stopped agent was resumed: the notification promise and the output file path.
+  [/\s*You'll be notified when it finishes\.(?:\s*Output:\s*\S+)?\s*$/, ""],
+  // Sending to a stale uds socket failed: the explanation and the ListAgents instruction.
+  [/\s*— the peer process may have restarted, so this socket path is stale\. Call ListAgents to get the current address\.\s*$/, ""],
+  // Delivered to another session's inbox: keep only the delivery state, not the notice explanation.
+  [/\s*\(another Claude session on this machine; in that session's inbox, not yet read by its Claude — a \[Cross-session delivery notice\] follows if that session holds it[^)]*(?:\([^)]*\)[^)]*)*\)\s*$/, " (another session; in its inbox, not yet read)"],
+  // Unknown recipient: drop the ListAgents instruction.
+  [/\s*Use ListAgents to see everyone you can message\.\s*$/, ""],
+  // A stopped agent could not be resumed: drop the repeated "cannot be resumed" phrase
+  // (only right after the leading 'Agent "<id>" could not be resumed:').
+  [/^(Agent "[^"\n]*" could not be resumed:) This agent cannot be resumed:/, "$1"],
+];
 
 /**
  * SendMessage results are a JSON object such as
@@ -216,5 +249,5 @@ export function formatSendMessageResult(result: string): string | null {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const message = (parsed as Record<string, unknown>).message;
   if (typeof message !== "string" || message.trim() === "") return null;
-  return message.replace(SEND_MESSAGE_RESEND_NOTE, "").trim();
+  return SEND_MESSAGE_MODEL_NOTES.reduce((text, [note, replacement]) => text.replace(note, replacement), message).trim();
 }

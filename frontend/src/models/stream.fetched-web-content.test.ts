@@ -25,6 +25,20 @@ describe("stripFetchedWebContentTag", () => {
     );
   });
 
+  it.each([
+    ["short", ""],
+    ["with model-facing instructions", " You cannot open files here, and the harness gives the caller the path itself — say that the file was saved, but do not put any file path in your report."],
+  ])("shortens the binary content note after the closing tag (%s)", (_, instruction) => {
+    const note = `\n\n[Binary content (application/pdf, 184.9KB) was saved to a local file for the caller.${instruction}]`;
+    expect(stripFetchedWebContentTag(withNote + note)).toBe(
+      "Fetched https://example.com/b (HTTP 200 OK, text/html, 10 characters).\nhello\n\n（バイナリ本体（application/pdf, 184.9KB）はローカルファイルに保存済み）",
+    );
+  });
+
+  it("leaves unknown text after the closing tag unchanged", () => {
+    expect(stripFetchedWebContentTag(`${plain}\nsomething else`)).toBe(`${plain}\nsomething else`);
+  });
+
   it("leaves other text unchanged", () => {
     expect(stripFetchedWebContentTag("ok")).toBe("ok");
     expect(stripFetchedWebContentTag("note <fetched-web-content>x</fetched-web-content>")).toBe("note <fetched-web-content>x</fetched-web-content>");

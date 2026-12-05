@@ -37,4 +37,22 @@ export const systemReminderLines = [
     type: "assistant",
     message: { role: "assistant", content: [{ type: "text", text: "empty.txt は空でした。メモは古い可能性があります。" }] },
   },
+  {
+    type: "user",
+    isSynthetic: true,
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "<system-reminder>\nThese configured MCP servers failed to connect: plugin:data:definite (ENDPOINT_NOT_FOUND). A ToolSearch query that contains a server's name connects to it again, with waits between tries, so if the server is still starting, wait and search again. Treat this as a connection failure, not a missing capability.\n</system-reminder>",
+        },
+      ],
+    },
+  },
+  {
+    type: "user",
+    isSynthetic: true,
+    message: { role: "user", content: [{ type: "text", text: "<system-reminder>\nSome other note from the harness.\n</system-reminder>" }] },
+  },
 ];

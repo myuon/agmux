@@ -1,0 +1,8 @@
+// Scenario: SendMessage results. A delivery failure (stale uds socket) comes back as
+// {"success":false,...} without is_error on the tool_result; it should show as an error.
+export const sendMessageFailureLines = [
+  {"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_sm_fail","name":"SendMessage","input":{"to":"uds:/tmp/cc-socks/7559.sock","message":"テスト結果を共有します"}}]},"parent_tool_use_id":null,"session_id":"00000000-0000-0000-0000-000000000030","uuid":"00000000-0000-0000-0000-000000000031"},
+  {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_sm_fail","content":[{"type":"text","text":"{\"success\":false,\"message\":\"Failed to send to uds:/tmp/cc-socks/7559.sock: ENOENT: no such file or directory, lstat '/tmp/cc-socks/7559.sock' — the peer process may have restarted, so this socket path is stale. Call ListAgents to get the current address.\"}"}]}]},"parent_tool_use_id":null,"session_id":"00000000-0000-0000-0000-000000000030","uuid":"00000000-0000-0000-0000-000000000032"},
+  {"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_sm_ok","name":"SendMessage","input":{"to":"uds:/tmp/cc-socks/8000.sock","message":"テスト結果を共有します"}}]},"parent_tool_use_id":null,"session_id":"00000000-0000-0000-0000-000000000030","uuid":"00000000-0000-0000-0000-000000000033"},
+  {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_sm_ok","content":[{"type":"text","text":"{\"success\":true,\"message\":\"Message sent to uds:/tmp/cc-socks/8000.sock\"}"}]}]},"parent_tool_use_id":null,"session_id":"00000000-0000-0000-0000-000000000030","uuid":"00000000-0000-0000-0000-000000000034"},
+];
