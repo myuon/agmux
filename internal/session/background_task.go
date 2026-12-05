@@ -1,10 +1,13 @@
 package session
 
 import (
+	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,6 +112,23 @@ type assistantBlock struct {
 // task-related. Errors are returned but the caller is expected to log them
 // and continue (the JSONL file remains the source of truth for replay).
 func (s *BackgroundTaskStore) ApplyLine(sessionID string, line []byte) error {
+	// Serialize to make read-modify-write of a task row race-free when
+	// multiple goroutines feed lines for the same session (e.g. RebuildFromJSONL
+	// vs live `onNewLines`).
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	return s.applyLine(s.db, sessionID, line)
+}
+
+// taskDB is the part of *sql.DB / *sql.Conn used to update task rows, so a
+// rebuild can run many lines in one transaction.
+type taskDB interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// applyLine is ApplyLine on q. The caller must hold applyMu.
+func (s *BackgroundTaskStore) applyLine(q taskDB, sessionID string, line []byte) error {
 	if len(line) == 0 || line[0] != '{' {
 		return nil
 	}
@@ -122,12 +142,6 @@ func (s *BackgroundTaskStore) ApplyLine(sessionID string, line []byte) error {
 	if isNestedSubagentTask(ev.SpawnDepth, ev.ParentTaskID) {
 		ev.OwnedBySubagent = true
 	}
-
-	// Serialize to make read-modify-write of a task row race-free when
-	// multiple goroutines feed lines for the same session (e.g. RebuildFromJSONL
-	// vs live `onNewLines`).
-	s.applyMu.Lock()
-	defer s.applyMu.Unlock()
 
 	// 1. Track tool_use inputs from assistant messages so task_started can
 	//    resolve `lastToolName` / `lastToolInput` via tool_use_id.
@@ -150,7 +164,7 @@ func (s *BackgroundTaskStore) ApplyLine(sessionID string, line []byte) error {
 							TaskID string `json:"task_id"`
 						}
 						if err := json.Unmarshal(b.Input, &stop); err == nil && stop.TaskID != "" {
-							_ = s.deleteTask(sessionID, stop.TaskID)
+							_ = s.deleteTask(q, sessionID, stop.TaskID)
 						}
 					}
 				}
@@ -190,19 +204,19 @@ func (s *BackgroundTaskStore) ApplyLine(sessionID string, line []byte) error {
 		// A task_started always begins a fresh run. The CLI may reuse the same
 		// task_id (e.g. a resumed subagent), so drop any earlier row, including
 		// its tombstone and stale history/output, before inserting.
-		if _, err := s.db.Exec(
+		if _, err := q.ExecContext(context.Background(),
 			`DELETE FROM background_tasks WHERE session_id = ? AND task_id = ?`,
 			sessionID, ev.TaskID,
 		); err != nil {
 			return fmt.Errorf("reset background task: %w", err)
 		}
-		return s.upsertTask(sessionID, task)
+		return s.upsertTask(q, sessionID, task)
 
 	case "task_progress":
 		if ev.TaskID == "" {
 			return nil
 		}
-		existing, err := s.getTask(sessionID, ev.TaskID)
+		existing, err := s.getTask(q, sessionID, ev.TaskID)
 		if err != nil {
 			return err
 		}
@@ -255,13 +269,13 @@ func (s *BackgroundTaskStore) ApplyLine(sessionID string, line []byte) error {
 			}
 			existing.Usage = usage
 		}
-		return s.upsertTask(sessionID, *existing)
+		return s.upsertTask(q, sessionID, *existing)
 
 	case "task_notification":
 		if ev.TaskID == "" {
 			return nil
 		}
-		return s.deleteTask(sessionID, ev.TaskID)
+		return s.deleteTask(q, sessionID, ev.TaskID)
 
 	case "task_updated":
 		if ev.TaskID == "" {
@@ -273,7 +287,7 @@ func (s *BackgroundTaskStore) ApplyLine(sessionID string, line []byte) error {
 		if len(ev.Patch) > 0 {
 			if err := json.Unmarshal(ev.Patch, &patch); err == nil {
 				if patch.Status == "completed" || patch.Status == "failed" {
-					return s.deleteTask(sessionID, ev.TaskID)
+					return s.deleteTask(q, sessionID, ev.TaskID)
 				}
 			}
 		}
@@ -389,7 +403,11 @@ func (s *BackgroundTaskStore) List(sessionID string) ([]BackgroundTask, error) {
 // in the DB as a tombstone so that a delayed task_progress event for the
 // same task_id cannot resurrect it via UPSERT.
 func (s *BackgroundTaskStore) Dismiss(sessionID, taskID string) error {
-	res, err := s.db.Exec(
+	return dismissTask(s.db, sessionID, taskID)
+}
+
+func dismissTask(q taskDB, sessionID, taskID string) error {
+	res, err := q.ExecContext(context.Background(),
 		`UPDATE background_tasks
 		 SET dismissed_at = CURRENT_TIMESTAMP
 		 WHERE session_id = ? AND task_id = ? AND dismissed_at IS NULL`,
@@ -402,7 +420,7 @@ func (s *BackgroundTaskStore) Dismiss(sessionID, taskID string) error {
 	if rows == 0 {
 		// No existing row: insert a tombstone so a later delayed task_progress
 		// event cannot recreate the task.
-		_, err = s.db.Exec(
+		_, err = q.ExecContext(context.Background(),
 			`INSERT OR IGNORE INTO background_tasks (
 				session_id, task_id, task_type, dismissed_at, updated_at
 			 ) VALUES (?, ?, 'unknown', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
@@ -442,18 +460,66 @@ func (s *BackgroundTaskStore) RebuildFromJSONL(sessionID string, clearOffset int
 		}
 	}
 	reader := NewStreamLineReader(f, sessionID, "stream-file:background-tasks")
+	batch := make([][]byte, 0, rebuildBatchLines)
 	for {
 		line, oversized, err := reader.Next()
 		if err != nil {
+			s.applyBatch(sessionID, batch)
 			if err == io.EOF {
 				return nil
 			}
 			return err
 		}
-		if oversized || len(line) == 0 {
+		if oversized || !mayAffectTasks(line) {
 			continue // oversized lines are skipped (warned by the reader)
 		}
-		_ = s.ApplyLine(sessionID, line)
+		batch = append(batch, bytes.Clone(line))
+		if len(batch) == rebuildBatchLines {
+			s.applyBatch(sessionID, batch)
+			batch = batch[:0]
+		}
+	}
+}
+
+// rebuildBatchLines is the number of lines RebuildFromJSONL applies per
+// transaction. It is kept small so other DB writers are not blocked for long.
+const rebuildBatchLines = 500
+
+// mayAffectTasks cheaply rules out lines that applyLine ignores, so a rebuild
+// does not decode every line of a large stream file. False positives are fine.
+func mayAffectTasks(line []byte) bool {
+	return bytes.Contains(line, []byte(`"task_`)) || bytes.Contains(line, []byte(`"tool_use"`))
+}
+
+// applyBatch applies lines in one transaction. Errors of single lines are
+// ignored, as the rest of the stream is still worth replaying.
+func (s *BackgroundTaskStore) applyBatch(sessionID string, lines [][]byte) {
+	if len(lines) == 0 {
+		return
+	}
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
+	ctx := context.Background()
+	var q taskDB = s.db
+	if conn, err := s.db.Conn(ctx); err == nil {
+		defer conn.Close()
+		// IMMEDIATE: applyLine reads before it writes, and a deferred
+		// transaction fails without waiting for busy_timeout if another
+		// connection writes in between. Without a transaction the lines are
+		// applied one by one.
+		if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err == nil {
+			q = conn
+			defer func() {
+				if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+					slog.Warn("background task rebuild: commit failed", "sessionId", sessionID, "error", err)
+					_, _ = conn.ExecContext(ctx, "ROLLBACK")
+				}
+			}()
+		}
+	}
+	for _, line := range lines {
+		_ = s.applyLine(q, sessionID, line)
 	}
 }
 
@@ -507,8 +573,8 @@ func (s *BackgroundTaskStore) lookupToolUse(sessionID, id string) (string, inter
 	return ref.name, ref.input, true
 }
 
-func (s *BackgroundTaskStore) getTask(sessionID, taskID string) (*BackgroundTask, error) {
-	row := s.db.QueryRow(
+func (s *BackgroundTaskStore) getTask(q taskDB, sessionID, taskID string) (*BackgroundTask, error) {
+	row := q.QueryRowContext(context.Background(),
 		`SELECT task_id, task_type, agent_id, description, started_at,
 		        last_tool_name, last_tool_input, output,
 		        usage_input_tokens, usage_output_tokens,
@@ -572,7 +638,7 @@ func (s *BackgroundTaskStore) getTask(sessionID, taskID string) (*BackgroundTask
 	return &t, nil
 }
 
-func (s *BackgroundTaskStore) upsertTask(sessionID string, t BackgroundTask) error {
+func (s *BackgroundTaskStore) upsertTask(q taskDB, sessionID string, t BackgroundTask) error {
 	var lastInputJSON sql.NullString
 	if t.LastToolInput != nil {
 		b, err := json.Marshal(t.LastToolInput)
@@ -591,7 +657,7 @@ func (s *BackgroundTaskStore) upsertTask(sessionID string, t BackgroundTask) err
 	}
 	// Skip if the task has been dismissed (tombstone present) so a delayed
 	// task_progress event cannot resurrect a dismissed row.
-	_, err := s.db.Exec(
+	_, err := q.ExecContext(context.Background(),
 		`INSERT INTO background_tasks (
 			session_id, task_id, task_type, agent_id, description, started_at,
 			last_tool_name, last_tool_input, output,
@@ -624,11 +690,11 @@ func (s *BackgroundTaskStore) upsertTask(sessionID string, t BackgroundTask) err
 	return nil
 }
 
-func (s *BackgroundTaskStore) deleteTask(sessionID, taskID string) error {
+func (s *BackgroundTaskStore) deleteTask(q taskDB, sessionID, taskID string) error {
 	// Use tombstone (logical delete) instead of physical DELETE so that a
 	// delayed task_progress arriving after task_notification cannot resurrect
 	// the task via upsertTask's INSERT path (which guards on dismissed_at IS NULL).
-	return s.Dismiss(sessionID, taskID)
+	return dismissTask(q, sessionID, taskID)
 }
 
 // isNestedSubagentTask reports whether a task_* event belongs to a subagent

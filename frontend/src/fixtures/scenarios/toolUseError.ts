@@ -74,7 +74,12 @@ export const toolUseErrorLines = [
     message: {
       role: "assistant",
       content: [
-        { type: "tool_use", id: "toolu_err_4", name: "Write", input: { file_path: "/tmp/results/summary.md", content: "# summary\n" } },
+        {
+          type: "tool_use",
+          id: "toolu_err_4",
+          name: "Read",
+          input: { __unparsedToolInput: { raw: '{"file_path": "/tmp/parser.rs", "offset": 1280, 1310}', len: 54 } },
+        },
       ],
     },
   },
@@ -86,6 +91,30 @@ export const toolUseErrorLines = [
         {
           type: "tool_result",
           tool_use_id: "toolu_err_4",
+          is_error: true,
+          content:
+            '<tool_use_error>InputValidationError: Read was called with input that could not be parsed as JSON.\nYou sent (first 54 of 54 bytes): {"file_path": "/tmp/parser.rs", "offset": 1280, 1310}\nCommon causes: unescaped backslashes in file paths (use / or \\\\), unescaped control characters, or truncated output. Retry with valid JSON.</tool_use_error>',
+        },
+      ],
+    },
+  },
+  {
+    type: "assistant",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "tool_use", id: "toolu_err_5", name: "Write", input: { file_path: "/tmp/results/summary.md", content: "# summary\n" } },
+      ],
+    },
+  },
+  {
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_err_5",
           is_error: true,
           content:
             "<tool_use_error>Subagents should return findings as text, not write report files. Include this content in your final response instead.</tool_use_error>",

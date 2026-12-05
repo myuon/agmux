@@ -260,6 +260,17 @@ func serveCmd() *cobra.Command {
 				go extDet.Start()
 			}
 
+			// Listen BEFORE recovery, which can take tens of seconds with large
+			// stream files. Requests arriving meanwhile (e.g. MCP tool calls of
+			// sessions that kept running) wait in the accept queue until Serve
+			// starts below, instead of failing with ECONNREFUSED.
+			addr := fmt.Sprintf(":%d", port)
+			ln, err := net.Listen("tcp", addr)
+			if err != nil {
+				return fmt.Errorf("listen: %w", err)
+			}
+			defer ln.Close()
+
 			// Recover stream processes AFTER server.New() so that
 			// SetOnNewLines callback is already registered on the manager.
 			mgr.RecoverStreamProcesses()
@@ -358,16 +369,9 @@ func serveCmd() *cobra.Command {
 				srv.MountFrontend(frontendFS)
 			}
 
-			addr := fmt.Sprintf(":%d", port)
 			logger.Info(fmt.Sprintf("Starting agmux on http://localhost:%d", port))
 
 			httpSrv := srv.NewHTTPServer(addr)
-
-			// Listen first so we can start serving immediately
-			ln, err := net.Listen("tcp", addr)
-			if err != nil {
-				return fmt.Errorf("listen: %w", err)
-			}
 
 			// Graceful shutdown on SIGTERM/SIGINT
 			shutdownCh := make(chan os.Signal, 1)
