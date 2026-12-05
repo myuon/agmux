@@ -606,7 +606,18 @@ function isProviderCoLocatedTools(provider?: string): boolean {
 // (e.g. "No such tool available", blocked commands). Show only the inner text.
 export function stripToolUseErrorTag(result: string): string {
   const m = result.match(/^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/);
-  return m ? stripUnloadedToolSchemaNote(m[1]) : result;
+  return m ? stripUnloadedToolSchemaNote(shortenUnparsableJsonInputError(m[1])) : result;
+}
+
+// When the tool input cannot be parsed as JSON, Claude Code echoes the raw input
+// and a model-facing retry instruction. Show only that the input was not valid JSON.
+// The whole known message must match, from the first line to the retry instruction at the end.
+const UNPARSABLE_JSON_INPUT_RE =
+  /^InputValidationError: (\S+) was called with input that could not be parsed as JSON\.\nYou sent \(first \d+ of \d+ bytes\): [\s\S]*\nCommon causes: unescaped backslashes in file paths \(use \/ or \\\\\), unescaped control characters, or truncated output\. Retry with valid JSON\.\s*$/;
+function shortenUnparsableJsonInputError(text: string): string {
+  const m = text.match(UNPARSABLE_JSON_INPUT_RE);
+  if (!m) return text;
+  return `InputValidationError: ${m[1]} の入力を JSON として解析できませんでした`;
 }
 
 // When a deferred tool is called before being loaded via ToolSearch, Claude Code
