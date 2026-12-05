@@ -58,6 +58,34 @@ describe("isSynthetic user text", () => {
     });
   });
 
+  it("labels the CLI continuation prompts in Japanese", () => {
+    const cases = [
+      {
+        text: "[Your previous response had no visible output. Please continue and produce a user-visible response.]",
+        eventType: "no_visible_output_continue",
+        label: "応答に表示できる出力がなかったため、続きを促しました",
+      },
+      {
+        text: "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.",
+        eventType: "output_token_limit_continue",
+        label: "出力トークンの上限に達したため、続きを促しました",
+      },
+    ];
+    for (const { text, eventType, label } of cases) {
+      const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+      expect(groups).toEqual([{ role: "system", items: [{ kind: "system_event", eventType, label }] }]);
+    }
+  });
+
+  it("does not label a continuation prompt followed by other text", () => {
+    for (const text of [
+      "[Your previous response had no visible output. Please continue and produce a user-visible response.]\nextra",
+      "Output token limit hit. Something else.",
+    ]) {
+      const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+      expect(groups[0].items[0]).toMatchObject({ eventType: "synthetic_user_text", detail: text });
+    }
+  });
   it("shows only the server list for an MCP connection failure note", () => {
     const text =
       "<system-reminder>\nThese configured MCP servers failed to connect: plugin:data:definite (ENDPOINT_NOT_FOUND), my.server (TIMEOUT). A ToolSearch query that contains a server's name connects to it again, with waits between tries, so if the server is still starting, wait and search again. Treat this as a connection failure, not a missing capability.\n</system-reminder>";
@@ -81,9 +109,9 @@ describe("isSynthetic user text", () => {
   });
 
   it("still shows ordinary user text as a user bubble", () => {
-    const groups = mergeStreamEntries(
-      asEntries([{ type: "user", message: { role: "user", content: [{ type: "text", text: "hello" }] } }]),
-    );
-    expect(groups).toEqual([{ role: "user", items: [{ kind: "text", text: "hello" }] }]);
-  });
+  const groups = mergeStreamEntries(
+    asEntries([{ type: "user", message: { role: "user", content: [{ type: "text", text: "hello" }] } }]),
+  );
+  expect(groups).toEqual([{ role: "user", items: [{ kind: "text", text: "hello" }] }]);
+});
 });

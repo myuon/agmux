@@ -23,6 +23,7 @@ import { taskStopLines } from "./taskStop";
 import { writeAliasLines } from "./writeAlias";
 import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
+import { continuePromptLines } from "./continuePrompt";
 import { fileStateNoteLines } from "./fileStateNote";
 import { webSearchReminderLines } from "./webSearchReminder";
 import { fetchedWebContentLines } from "./fetchedWebContent";
@@ -346,6 +347,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "WebFetch Split Note",
     description: "WebFetch 結果途中の「原文はここまで」注記を短い表示に置き換える",
     lines: webFetchSplitNoteLines,
+  },
+  {
+    id: "continue-prompt",
+    type: "stream",
+    label: "CLI Continue Prompt",
+    description: "CLI が挿入する継続指示（出力なし・出力トークン上限）を短い日本語で表示",
+    lines: continuePromptLines,
   },
   {
     id: "send-error",
