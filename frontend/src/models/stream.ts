@@ -696,8 +696,9 @@ function cleanToolResultText(result: string): string {
     stripBlockedSleepHint,
     stripReadSizeLimitHint,
     rewriteWebFetchSplitNote,
+    rewriteNonUtf8Note,
   ];
-  return rewriteNonUtf8Note(steps.reduce((text, step) => step(text), unwrapped));
+  return steps.reduce((text, step) => step(text), unwrapped);
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
