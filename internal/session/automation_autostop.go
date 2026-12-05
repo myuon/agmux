@@ -1,6 +1,10 @@
 package session
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -31,6 +35,10 @@ import (
 // does. A bounded fallback (autoStopMaxRuntime) stops sessions whose tasks
 // never finish, but only once they have produced no output for
 // autoStopIdleWindow, so a long but healthy run is not killed mid-turn.
+// A session that scheduled a wakeup (ScheduleWakeup) which has not fired yet
+// is waiting on purpose, so the fallback is postponed until the wakeup time
+// plus autoStopWakeupGrace. The postponement stops autoStopHardLimit after the
+// session was created, so a session that keeps rescheduling still ends.
 //
 // Restart: running holders survive an agmux restart, and so does the armed
 // flag in the DB. RecoverStreamProcesses re-arms every session recorded as
@@ -53,6 +61,13 @@ const (
 	// before the fallback may stop it; a session with newer output is rechecked
 	// after this window instead.
 	defaultAutoStopIdleWindow = 30 * time.Minute
+	// defaultAutoStopWakeupGrace is how long after a pending wakeup's time
+	// the fallback waits before checking again; by then the woken turn has
+	// produced output (rechecked by the idle window) or ended (turn-end stop).
+	defaultAutoStopWakeupGrace = 5 * time.Minute
+	// defaultAutoStopHardLimit bounds how long pending wakeups may postpone
+	// the fallback, measured from the session's creation.
+	defaultAutoStopHardLimit = 6 * time.Hour
 )
 
 func (m *Manager) armAutoStop(id string) {
@@ -153,6 +168,13 @@ func (m *Manager) tryAutoStop(id string, fallback bool) {
 		m.recheckAutoStopLater(id)
 		return
 	}
+	if fallback {
+		if until, ok := m.pendingWakeupDeadline(s); ok {
+			m.logger.Info("postponing auto-stop until pending wakeup", "sessionId", id, "until", until)
+			m.recheckAutoStopAt(id, until)
+			return
+		}
+	}
 	if !fallback {
 		m.streamMu.Lock()
 		sp := m.streamProcesses[id]
@@ -228,4 +250,84 @@ func (m *Manager) recheckAutoStopLater(id string) {
 		return
 	}
 	m.autoStop[id] = time.AfterFunc(m.autoStopIdle(), func() { m.tryAutoStop(id, true) })
+}
+
+// recheckAutoStopAt re-runs the fallback at the given time, if the session is
+// still armed.
+func (m *Manager) recheckAutoStopAt(id string, at time.Time) {
+	m.autoStopMu.Lock()
+	defer m.autoStopMu.Unlock()
+	if _, ok := m.autoStop[id]; !ok {
+		return
+	}
+	m.autoStop[id] = time.AfterFunc(time.Until(at), func() { m.tryAutoStop(id, true) })
+}
+
+// pendingWakeupDeadline returns when the fallback should look again if the
+// session has a scheduled wakeup that has not fired yet: the wakeup time plus
+// the grace period, capped at the hard limit from creation. ok is false when
+// there is no pending wakeup or the hard limit has passed.
+func (m *Manager) pendingWakeupDeadline(s *Session) (time.Time, bool) {
+	wake, ok := lastScheduledWakeup(s.ID)
+	now := time.Now()
+	if !ok || !wake.After(now) {
+		return time.Time{}, false
+	}
+	grace := m.autoStopWakeupGrace
+	if grace <= 0 {
+		grace = defaultAutoStopWakeupGrace
+	}
+	hard := m.autoStopHardLimit
+	if hard <= 0 {
+		hard = defaultAutoStopHardLimit
+	}
+	until := wake.Add(grace)
+	if limit := s.CreatedAt.Add(hard); until.After(limit) {
+		until = limit
+	}
+	if !until.After(now) {
+		return time.Time{}, false
+	}
+	return until, true
+}
+
+// lastScheduledWakeup returns the time of the latest ScheduleWakeup recorded
+// in the session's stream file. Claude Code reports it in the tool result as
+// tool_use_result.scheduledFor (epoch milliseconds); a later call replaces an
+// earlier one, so only the last one counts.
+func lastScheduledWakeup(id string) (time.Time, bool) {
+	dir, err := db.StreamsDir()
+	if err != nil {
+		return time.Time{}, false
+	}
+	f, err := os.Open(filepath.Join(dir, id+".jsonl"))
+	if err != nil {
+		return time.Time{}, false
+	}
+	defer f.Close()
+	var last int64
+	r := bufio.NewReader(f)
+	for {
+		line, err := r.ReadBytes('\n')
+		if bytes.Contains(line, []byte(`"scheduledFor"`)) {
+			var ev struct {
+				ToolUseResult struct {
+					ScheduledFor int64 `json:"scheduledFor"`
+				} `json:"tool_use_result"`
+			}
+			if json.Unmarshal(line, &ev) == nil && ev.ToolUseResult.ScheduledFor > 0 {
+				last = ev.ToolUseResult.ScheduledFor
+			}
+		}
+		if err != nil {
+			if err != io.EOF {
+				return time.Time{}, false
+			}
+			break
+		}
+	}
+	if last == 0 {
+		return time.Time{}, false
+	}
+	return time.UnixMilli(last), true
 }
