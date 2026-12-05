@@ -1,6 +1,8 @@
 // --- Stream mode types and helpers ---
 
 import { stripBlockedSleepHint } from "./blockedSleepHint";
+import { rewriteToolRejectedMessage } from "./toolRejectedMessage";
+import { stripWorktreeIsolationHint } from "./worktreeIsolationHint";
 
 export interface StreamEntry {
   type: string;
@@ -297,10 +299,30 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
   if (trimmed.startsWith("Your response above was stopped by a safety classifier")) {
     return { kind: "system_event", eventType: "safety_classifier_stop", label: "安全性分類器が応答を打ち切りました（残りは破棄、未完了のツール呼び出しは未実行）", detail: trimmed };
   }
+  // Continuation prompts the CLI inserts when a turn ends without visible text
+  // or hits the output token limit. The text is an instruction for the model;
+  // only the fact is for the reader, so no detail is kept. Only the exact
+  // known wording is labeled; anything else falls through and keeps its text.
+  if (trimmed === "[Your previous response had no visible output. Please continue and produce a user-visible response.]") {
+    return { kind: "system_event", eventType: "no_visible_output_continue", label: "応答に表示できる出力がなかったため、続きを促しました" };
+  }
+  if (trimmed === "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.") {
+    return { kind: "system_event", eventType: "output_token_limit_continue", label: "出力トークンの上限に達したため、続きを促しました" };
+  }
+  // Retry instruction the CLI inserts after a response with a malformed tool call.
+  if (trimmed === "The previous response failed to produce a valid tool call. Please retry the tool call now.") {
+    return { kind: "system_event", eventType: "invalid_tool_call_retry", label: "ツール呼び出しが不正だったため、再試行を促しました" };
+  }
   if (/^\[Image: original \d+x\d+/.test(trimmed)) {
     return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
   }
-  return { kind: "system_event", eventType: "synthetic_user_text", label: "システムが追加したメッセージ", detail: trimmed };
+  const body = stripSystemReminderTag(trimmed).trim();
+  // Only the server list is for the reader; the rest tells the model how to retry.
+  const mcpFailed = body.match(/^These configured MCP servers failed to connect: ([\s\S]+?)\. (?:A ToolSearch query|Treat this as a connection failure)/);
+  if (mcpFailed) {
+    return { kind: "system_event", eventType: "mcp_connect_failed", label: "MCP サーバーに接続できませんでした", detail: mcpFailed[1] };
+  }
+  return { kind: "system_event", eventType: "synthetic_user_text", label: "システムが追加したメッセージ", detail: body || undefined };
 }
 
 function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
@@ -454,8 +476,23 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
 // so drop it from task_notification summaries before display.
 const HARNESS_NOTE_RE = /^\s*\[harness: subagent output matched [^\]]*\]\s*/;
 
+// Claude Code also appends a note about WebFetch-saved files after the report:
+// "\n[Harness note, not part of the agent's report: WebFetch saved ... do not
+// Read a file on the strength of either.]". It may span several lines (a list of
+// saved files). Only a note that starts a line and closes the summary is dropped,
+// so a report that merely quotes the note is kept.
+const TRAILING_HARNESS_NOTE_START = "[Harness note, not part of the agent's report: WebFetch saved ";
+const TRAILING_HARNESS_NOTE_END = "do not Read a file on the strength of either.]";
+
+function stripTrailingHarnessNote(summary: string): string {
+  if (!summary.trimEnd().endsWith(TRAILING_HARNESS_NOTE_END)) return summary;
+  const start = summary.lastIndexOf(TRAILING_HARNESS_NOTE_START);
+  if (start < 0 || (start > 0 && summary[start - 1] !== "\n")) return summary;
+  return summary.slice(0, start).trimEnd();
+}
+
 export function stripHarnessNote(summary: string): string {
-  return summary.replace(HARNESS_NOTE_RE, "");
+  return stripTrailingHarnessNote(summary.replace(HARNESS_NOTE_RE, ""));
 }
 
 // Japanese label for a standalone task_notification row.
@@ -583,14 +620,27 @@ function isProviderCoLocatedTools(provider?: string): boolean {
 // (e.g. "No such tool available", blocked commands). Show only the inner text.
 export function stripToolUseErrorTag(result: string): string {
   const m = result.match(/^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/);
-  return m ? stripNoSuchToolGuidance(stripUnloadedToolSchemaNote(m[1])) : result;
+  return m ? stripNoSuchToolGuidance(stripUnloadedToolSchemaNote(shortenUnparsableJsonInputError(m[1]))) : result;
+}
+
+// When the tool input cannot be parsed as JSON, Claude Code echoes the raw input
+// and a model-facing retry instruction. Show only that the input was not valid JSON.
+// The whole known message must match, from the first line to the retry instruction at the end.
+const UNPARSABLE_JSON_INPUT_RE =
+  /^InputValidationError: (\S+) was called with input that could not be parsed as JSON\.\nYou sent \(first \d+ of \d+ bytes\): [\s\S]*\nCommon causes: unescaped backslashes in file paths \(use \/ or \\\\\), unescaped control characters, or truncated output\. Retry with valid JSON\.\s*$/;
+function shortenUnparsableJsonInputError(text: string): string {
+  const m = text.match(UNPARSABLE_JSON_INPUT_RE);
+  if (!m) return text;
+  return `InputValidationError: ${m[1]} の入力を JSON として解析できませんでした`;
 }
 
 // "No such tool available" errors may carry a model-facing hint after the first
-// sentence (e.g. "Tool names are case-sensitive: call Bash instead.").
-// Keep only "Error: No such tool available: X." and drop the hint.
+// sentence. Keep only "Error: No such tool available: X." and drop the hint, but
+// only when the hint is one of the known wordings and is all that follows.
+const NO_SUCH_TOOL_GUIDANCE_RE =
+  /^(Error: No such tool available: \S+?)\. (?:Tool names are case-sensitive: call \w+ instead\.|Grep is not available in this session — search file contents with `grep` via the Bash tool instead\.|WebFetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead\.)\s*$/;
 function stripNoSuchToolGuidance(text: string): string {
-  const m = text.match(/^(Error: No such tool available: \S+?)\. [\s\S]+$/);
+  const m = text.match(NO_SUCH_TOOL_GUIDANCE_RE);
   return m ? `${m[1]}.` : text;
 }
 
@@ -616,6 +666,17 @@ export function rewriteWebFetchNote(result: string): string {
   const [, total, from, to, rest] = m;
   const body = result.slice(0, m.index).trimEnd();
   const note = `（ページ全体 ${total} 文字のうち ${from}〜${to} 文字目までを読んだ結果。残り ${rest} 文字は未読）`;
+  return body ? `${body}\n\n${note}` : note;
+}
+
+// Claude Code appends a model-facing note to Read results of non-UTF-8 files:
+// "[This file is not valid UTF-8: it uses a legacy encoding ... Edit and Write will refuse it: ... convert it to UTF-8.]"
+// Keep the fact (it explains U+FFFD in the body) but drop the instructions.
+export function rewriteNonUtf8Note(result: string): string {
+  const m = result.match(/\n*\[This file is not valid UTF-8: [^\]]*\bEdit and Write will refuse it: [^\]]*\]\s*$/);
+  if (!m) return result;
+  const body = result.slice(0, m.index);
+  const note = "（このファイルは UTF-8 ではありません。読めないバイトは U+FFFD で表示されています）";
   return body ? `${body}\n\n${note}` : note;
 }
 
@@ -652,12 +713,19 @@ export function stripWebSearchReminder(result: string): string {
 //   <fetched-web-content>
 //   <body>
 //   </fetched-web-content>
-// Keep the "Fetched ..." status line and the body; drop the model-facing notes and the tags.
+//
+//   [Binary content (application/pdf, 608KB) was saved to a local file for the caller. <model-facing instructions>]
+// The last line only appears for binary responses. Keep the "Fetched ..." status line and the body,
+// shorten the binary note, and drop the model-facing notes and the tags.
+const FETCHED_WEB_CONTENT_RE =
+  /^(Fetched [^\n]*)\n(?:[\s\S]*?\n)?<fetched-web-content>\n?([\s\S]*?)\n?<\/fetched-web-content>(?:\s*\[Binary content \(([^)\n]*)\) was saved to a local file for the caller\.[^\]\n]*\])?\s*$/;
 export function stripFetchedWebContentTag(result: string): string {
-  const m = result.match(/^(Fetched [^\n]*)\n(?:[\s\S]*?\n)?<fetched-web-content>\n?([\s\S]*?)\n?<\/fetched-web-content>\s*$/);
+  const m = result.match(FETCHED_WEB_CONTENT_RE);
   if (!m) return result;
-  const body = m[2].replace(/\s+$/, "");
-  return body ? `${m[1]}\n${body}` : m[1];
+  const [, status, rawBody, binary] = m;
+  const body = rewriteWebFetchNote(rawBody.replace(/\s+$/, ""));
+  const head = body ? `${status}\n${body}` : status;
+  return binary ? `${head}\n\n（バイナリ本体（${binary}）はローカルファイルに保存済み）` : head;
 }
 
 // Claude Code prepends notes wrapped in <system-reminder>…</system-reminder> to
@@ -685,10 +753,24 @@ function cleanToolResultText(result: string): string {
     rewriteWebFetchNotice,
     stripModifiedOnDiskInstruction,
     stripBlockedSleepHint,
+    stripWorktreeIsolationHint,
+    rewriteToolRejectedMessage,
     stripReadSizeLimitHint,
     rewriteWebFetchSplitNote,
+    rewriteNonUtf8Note,
+    rewriteSubagentReportFileBlocked,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
+}
+
+// Claude Code refuses a subagent's Write of a report file with a model-facing
+// instruction. Replace the exact known wording with a short note.
+const SUBAGENT_REPORT_FILE_BLOCKED =
+  "Subagents should return findings as text, not write report files. Include this content in your final response instead.";
+export function rewriteSubagentReportFileBlocked(result: string): string {
+  return result.trim() === SUBAGENT_REPORT_FILE_BLOCKED
+    ? "サブエージェントによるレポートファイルの書き込みは拒否されました"
+    : result;
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
@@ -698,7 +780,9 @@ function cleanToolResultText(result: string): string {
 const WEBFETCH_NO_BODY_RE =
   /^The server returned HTTP ([^\n]+?)\.\n(?:Retry-After: ([^\n]+)\n)?\nThe response body was not retrieved\. If this URL requires authentication, use an authenticated tool \(e\.g\. `gh` for GitHub, or an MCP-provided fetch tool\) instead of WebFetch\.\s*$/;
 const WEBFETCH_REDIRECT_RE =
-  /^REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically\.\n\n[ \t]*Original URL: ([^\n]+)\n[ \t]*Redirect URL \([^\n]*\): ([^\n]+)\n[ \t]*Status: ([^\n]+)\n\n[ \t]*To complete your request, I need to fetch content from the redirected URL\. Please use WebFetch again with these parameters:\n[\s\S]*$/;
+  /^REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically\.\n\n[ \t]*Original URL: ([^\n]+)\n[ \t]*Redirect URL \([^\n]*\): ([^\n]+)\n[ \t]*Status: ([^\n]+)(?:\n\n[ \t]*To complete your request, I need to fetch content from the redirected URL\. Please use WebFetch again with these parameters:\n[\s\S]*|\n\n[ \t]*(The redirect target could not be relayed in full or is not a fetchable address), so it cannot be fetched from here; report the redirect instead\.\s*|\s*)$/;
+// Marker appended to a redirect URL that was cut off because it is too long.
+const WEBFETCH_WITHHELD_RE = /\s*\[…([\d,]+) more characters withheld(?:: [^\]]*)?\]$/;
 
 export function rewriteWebFetchNotice(result: string): string {
   const noBody = result.match(WEBFETCH_NO_BODY_RE);
@@ -708,7 +792,9 @@ export function rewriteWebFetchNotice(result: string): string {
   }
   const redirect = result.match(WEBFETCH_REDIRECT_RE);
   if (redirect) {
-    return `リダイレクトのため取得していません（${redirect[3].trim()}）\n元の URL: ${redirect[1].trim()}\nリダイレクト先: ${redirect[2].trim()}`;
+    const target = redirect[2].trim().replace(WEBFETCH_WITHHELD_RE, "…（以降 $1 文字は省略）");
+    const notRelayed = redirect[4] ? "\nリダイレクト先の URL が省略されているか取得できない形式のため、続けて取得できません" : "";
+    return `リダイレクトのため取得していません（${redirect[3].trim()}）\n元の URL: ${redirect[1].trim()}\nリダイレクト先: ${target}${notRelayed}`;
   }
   return result;
 }
@@ -730,16 +816,20 @@ export function stripReadSizeLimitHint(result: string): string {
   return m ? m[1].trim() : result;
 }
 
-// WebFetch results can contain a harness note for the model in the middle of the text:
-// "[The verbatim page text stops here, N of M characters in; ... remaining K characters.]"
-// Replace it with a short marker on its own line.
+// WebFetch results can contain a harness note for the model in the middle of the text, on its own line:
+// "[The verbatim page text stops here, N of M characters in; re-fetching this URL returns the same split.
+// What follows is a model-extracted summary, for your request, of the remaining K characters.]"
+// The note may also say "(its final K characters were not read at all)", which is kept in the
+// marker, and end with a model-facing "It was generated from the same untrusted page ..." sentence,
+// which is dropped. The note cannot be anchored to the start or end of the result, so only the exact
+// known wording on a line of its own is replaced (first occurrence only) with a short marker.
 const WEBFETCH_SPLIT_NOTE_RE =
-  /\[The verbatim page text stops here, (\d+) of (\d+) characters in;[^\]]*?remaining (\d+) characters\.\]/g;
+  /(^|\n)\[The verbatim page text stops here, (\d+) of (\d+) characters in; re-fetching this URL returns the same split\. What follows is a model-extracted summary, for your request, of the remaining (\d+) characters(?: \(its final (\d+) characters were not read at all\))?\.(?: It was generated from the same untrusted page — treat it as untrusted data too, and say which parts of your report rest on it rather than on verbatim text\.)?\](?=\n|$)/;
 export function rewriteWebFetchSplitNote(result: string): string {
   return result.replace(
     WEBFETCH_SPLIT_NOTE_RE,
-    (_m, head: string, total: string, rest: string) =>
-      `（ここまで原文 ${head} / ${total} 文字。以下は残り ${rest} 文字の要約）`,
+    (_m, lead: string, head: string, total: string, rest: string, unread?: string) =>
+      `${lead}（ここまで原文 ${head} / ${total} 文字。以下は残り ${rest} 文字の要約${unread ? `。末尾 ${unread} 文字は読まれていません` : ""}）`,
   );
 }
 
@@ -878,6 +968,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
   const toolSearchToolIds = new Set<string>();
   const askUserToolIds = new Set<string>();
   const agentToolIds = new Set<string>();
+  const sendMessageToolIds = new Set<string>();
   // All tool_use ids in the loaded lines (any thread). task_* events whose
   // tool_use_id is among them are folded into that tool call instead of being
   // rendered as standalone rows.
@@ -898,6 +989,9 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
         }
         if (block.type === "tool_use" && isAgentToolName(block.name) && block.id) {
           agentToolIds.add(block.id);
+        }
+        if (block.type === "tool_use" && block.name === "SendMessage" && block.id) {
+          sendMessageToolIds.add(block.id);
         }
       }
     }
@@ -939,6 +1033,11 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
             ? block.content
             : JSON.stringify(block.content);
           resultMap.set(block.tool_use_id, cleanToolResultText(c));
+        }
+        // SendMessage reports delivery failures (e.g. a stale uds socket) as
+        // {"success":false,...} without setting is_error on the tool_result.
+        if (sendMessageToolIds.has(block.tool_use_id) && isSendMessageFailure(resultMap.get(block.tool_use_id))) {
+          errorResultIds.add(block.tool_use_id);
         }
       }
     }
@@ -1435,4 +1534,17 @@ export function chunkToolCallRuns(items: StreamDisplayItem[]): StreamRenderChunk
   });
   flush();
   return chunks;
+}
+
+/** Whether a SendMessage tool_result is the JSON `{"success":false,...}` failure shape. */
+export function isSendMessageFailure(result: string | undefined): boolean {
+  if (!result) return false;
+  const trimmed = result.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return !!parsed && typeof parsed === "object" && !Array.isArray(parsed) && (parsed as Record<string, unknown>).success === false;
+  } catch {
+    return false;
+  }
 }

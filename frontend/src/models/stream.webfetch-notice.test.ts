@@ -26,6 +26,25 @@ describe("rewriteWebFetchNotice", () => {
     );
   });
 
+  it("drops the model-facing instruction of a redirect that could not be relayed", () => {
+    const head = REDIRECT.slice(0, REDIRECT.indexOf("\n\n    To complete"));
+    const tail =
+      "\n\n    The redirect target could not be relayed in full or is not a fetchable address, so it cannot be fetched from here; report the redirect instead.";
+    const note = "\nリダイレクト先の URL が省略されているか取得できない形式のため、続けて取得できません";
+    const base = "リダイレクトのため取得していません（301 Moved Permanently）\n元の URL: https://a.example/x\nリダイレクト先: https://b.example/y";
+    expect(rewriteWebFetchNotice(head + tail)).toBe(base + note);
+    const cut = head.replace("https://b.example/y", "https://b.example/y […453 more characters withheld: too long to relay]");
+    expect(rewriteWebFetchNotice(cut + tail)).toBe(`${base}…（以降 453 文字は省略）${note}`);
+  });
+
+  it("rewrites a redirect that ends at the status line", () => {
+    const head = REDIRECT.slice(0, REDIRECT.indexOf("\n\n    To complete"));
+    expect(rewriteWebFetchNotice(head)).toBe(
+      "リダイレクトのため取得していません（301 Moved Permanently）\n元の URL: https://a.example/x\nリダイレクト先: https://b.example/y",
+    );
+    expect(rewriteWebFetchNotice(`${head}\n\n    Unknown trailing text`)).toBe(`${head}\n\n    Unknown trailing text`);
+  });
+
   it("leaves other text unchanged", () => {
     expect(rewriteWebFetchNotice("ok")).toBe("ok");
     expect(rewriteWebFetchNotice(`page body\n${NO_BODY}`)).toBe(`page body\n${NO_BODY}`);
@@ -40,6 +59,7 @@ describe("WebFetch notice in tool_result", () => {
     expect(results).toEqual([
       "HTTP 404 Not Found（本文は取得していません）",
       "リダイレクトのため取得していません（301 Moved Permanently）\n元の URL: https://example.org/terms-of-service\nリダイレクト先: https://support.example.org/articles/terms",
+      "リダイレクトのため取得していません（302 Found）\n元の URL: https://example.net/articles/report\nリダイレクト先: https://login.example.net/access?meta=abc…（以降 453 文字は省略）\nリダイレクト先の URL が省略されているか取得できない形式のため、続けて取得できません",
     ]);
   });
 });

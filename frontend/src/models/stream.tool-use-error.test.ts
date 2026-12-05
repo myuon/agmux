@@ -28,6 +28,11 @@ describe("stripToolUseErrorTag", () => {
     ).toBe("Error: No such tool available: Grep.");
   });
 
+  it("keeps text after the No such tool available sentence unless it is a known hint", () => {
+    const text = "Error: No such tool available: foo. Some other detail the reader should see.";
+    expect(stripToolUseErrorTag(`<tool_use_error>${text}</tool_use_error>`)).toBe(text);
+  });
+
   it("keeps multi-line inner text", () => {
     expect(stripToolUseErrorTag("<tool_use_error>line1\nline2</tool_use_error>\n")).toBe("line1\nline2");
   });
@@ -42,6 +47,20 @@ describe("stripToolUseErrorTag", () => {
     expect(out).toBe(
       "InputValidationError: Monitor failed due to the following issue:\nThe required parameter `description` is missing\n\n（ツールのスキーマが未ロードのまま呼び出されました）",
     );
+  });
+
+  it("shortens the error for tool input that could not be parsed as JSON", () => {
+    const raw =
+      "<tool_use_error>InputValidationError: Read was called with input that could not be parsed as JSON.\n" +
+      'You sent (first 40 of 40 bytes): {"file_path": "/tmp/a.rs", "offset": 1, 2}\n' +
+      "Common causes: unescaped backslashes in file paths (use / or \\\\), unescaped control characters, or truncated output. Retry with valid JSON.</tool_use_error>";
+    expect(stripToolUseErrorTag(raw)).toBe("InputValidationError: Read の入力を JSON として解析できませんでした");
+  });
+
+  it("keeps the JSON parse error unchanged when the message is not the known one", () => {
+    const head = "InputValidationError: Read was called with input that could not be parsed as JSON.\n";
+    const other = `<tool_use_error>${head}Something else the reader should see.</tool_use_error>`;
+    expect(stripToolUseErrorTag(other)).toBe(`${head}Something else the reader should see.`);
   });
 
   it("leaves text without the wrapping tag unchanged", () => {
