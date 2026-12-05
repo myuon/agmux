@@ -368,7 +368,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "continue-prompt",
     type: "stream",
     label: "CLI Continue Prompt",
-    description: "CLI が挿入する継続指示（出力なし・出力トークン上限）を短い日本語で表示",
+    description: "CLI が挿入する継続・再試行指示（出力なし・出力トークン上限・不正なツール呼び出し）を短い日本語で表示",
     lines: continuePromptLines,
   },
   {

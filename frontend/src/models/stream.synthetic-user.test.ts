@@ -70,6 +70,11 @@ describe("isSynthetic user text", () => {
         eventType: "output_token_limit_continue",
         label: "出力トークンの上限に達したため、続きを促しました",
       },
+      {
+        text: "The previous response failed to produce a valid tool call. Please retry the tool call now.",
+        eventType: "invalid_tool_call_retry",
+        label: "ツール呼び出しが不正だったため、再試行を促しました",
+      },
     ];
     for (const { text, eventType, label } of cases) {
       const groups = mergeStreamEntries(asEntries([synthetic(text)]));
@@ -81,6 +86,7 @@ describe("isSynthetic user text", () => {
     for (const text of [
       "[Your previous response had no visible output. Please continue and produce a user-visible response.]\nextra",
       "Output token limit hit. Something else.",
+      "The previous response failed to produce a valid tool call. Something else.",
     ]) {
       const groups = mergeStreamEntries(asEntries([synthetic(text)]));
       expect(groups[0].items[0]).toMatchObject({ eventType: "synthetic_user_text", detail: text });
