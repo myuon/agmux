@@ -300,7 +300,13 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
   if (/^\[Image: original \d+x\d+/.test(trimmed)) {
     return { kind: "system_event", eventType: "image_scale_note", label: "画像の縮尺注記", detail: trimmed };
   }
-  return { kind: "system_event", eventType: "synthetic_user_text", label: "システムが追加したメッセージ", detail: trimmed };
+  const body = stripSystemReminderTag(trimmed).trim();
+  // Only the server list is for the reader; the rest tells the model how to retry.
+  const mcpFailed = body.match(/^These configured MCP servers failed to connect: ([\s\S]+?)\. (?:A ToolSearch query|Treat this as a connection failure)/);
+  if (mcpFailed) {
+    return { kind: "system_event", eventType: "mcp_connect_failed", label: "MCP サーバーに接続できませんでした", detail: mcpFailed[1] };
+  }
+  return { kind: "system_event", eventType: "synthetic_user_text", label: "システムが追加したメッセージ", detail: body || undefined };
 }
 
 function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
