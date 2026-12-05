@@ -734,8 +734,19 @@ function cleanToolResultText(result: string): string {
     stripReadSizeLimitHint,
     rewriteWebFetchSplitNote,
     rewriteNonUtf8Note,
+    rewriteSubagentReportFileBlocked,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
+}
+
+// Claude Code refuses a subagent's Write of a report file with a model-facing
+// instruction. Replace the exact known wording with a short note.
+const SUBAGENT_REPORT_FILE_BLOCKED =
+  "Subagents should return findings as text, not write report files. Include this content in your final response instead.";
+export function rewriteSubagentReportFileBlocked(result: string): string {
+  return result.trim() === SUBAGENT_REPORT_FILE_BLOCKED
+    ? "サブエージェントによるレポートファイルの書き込みは拒否されました"
+    : result;
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
