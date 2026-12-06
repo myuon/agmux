@@ -13,6 +13,8 @@ make test         # go test ./...
 make dev          # dev mode (frontend dev server + go run)
 ```
 
+- 型の確認は `tsc -p .` だけで済ませず、`make build` を通して確かめる。`tsc -p .` ではフィールド名の誤りが検出されなかった。
+
 ### 全体テストがタイムアウトしたとき
 
 - `go test ./internal/... ./cmd/...` は負荷が高いと 11 分のツールタイムアウトを超えやすい。
