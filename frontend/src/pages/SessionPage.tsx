@@ -1,4 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SessionLink } from "../components/SessionLink";
+import { useNavigateUp, useSessionNavigate } from "../hooks/useHierNav";
 import { useParams, useNavigate, useLoaderData, Await, Link } from "react-router-dom";
 import { handoffRequestPath, loginRequestPath, loginUrlHost } from "../lib/remoteBrowser";
 import { SECRET_RESPONSE_CANCELLED, secretRequestPath, type SecretRequestInfo } from "../lib/secret";
@@ -81,9 +83,9 @@ function ParentSessionLink({ parentId }: { parentId: string }) {
     <div className="flex items-center gap-1 mb-1 text-xs sm:text-sm text-blue-500">
       <GitBranch className="w-3.5 h-3.5 shrink-0" />
       <span>Sub-session of</span>
-      <Link to={`/sessions/${parentId}`} className="underline hover:text-blue-700">
+      <SessionLink to={`/sessions/${parentId}`} className="underline hover:text-blue-700">
         {parentName ?? parentId}
-      </Link>
+      </SessionLink>
     </div>
   );
 }
@@ -308,6 +310,8 @@ export function SessionPage() {
 function SessionPageInner({ session: initialSession, deferred }: { session: Session; deferred: DeferredData }) {
   const sessionId = initialSession.id;
   const navigate = useNavigate();
+  const sessionNavigate = useSessionNavigate();
+  const navigateUp = useNavigateUp();
   const isDesktopPane = useDesktopPane();
   const learningEnabled = useExperimental("learning_inbox");
 
@@ -928,7 +932,7 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
                     setShowActionMenu(false);
                     try {
                       const newSession = await api.duplicateSession(session.id);
-                      navigate(`/sessions/${newSession.id}`);
+                      sessionNavigate(newSession.id);
                     } catch {
                       alert("Failed to duplicate session");
                     }
@@ -1192,7 +1196,7 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
       {renameError && <Toast message="セッション名の変更に失敗しました" variant="error" />}
       <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-3 shrink-0">
         {!isDesktopPane && (
-          <IconButton onClick={() => navigate("/", { viewTransition: true } as never)} title="Back">
+          <IconButton onClick={() => navigateUp("/", "/", { viewTransition: true } as never)} title="Back">
             <ArrowLeft className="w-4 h-4" />
           </IconButton>
         )}
@@ -1585,7 +1589,7 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
             try {
               const newSession = await api.forkSession(session.id, forkMessage.trim(), forkPreserveContext);
               setShowForkModal(false);
-              navigate(`/sessions/${newSession.id}`);
+              sessionNavigate(newSession.id);
             } catch {
               alert("フォークに失敗しました");
             } finally {

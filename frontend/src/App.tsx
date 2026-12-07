@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Outlet, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "./api/client";
+import { useHierNavTracker } from "./hooks/useHierNav";
 import type { Session } from "./types/session";
 import { NotificationPanel } from "./components/NotificationPanel";
 import { handoffRequestPath, loginRequestPath, loginUrlHost } from "./lib/remoteBrowser";
@@ -727,6 +728,7 @@ export function AppShell() {
 // Root App component: provides global notifications
 function App() {
   useGlobalNotifications();
+  useHierNavTracker();
   return (
     <>
       <ClaudeLogin />

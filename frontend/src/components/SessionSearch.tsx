@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useSessionNavigate } from "../hooks/useHierNav";
 import { api } from "../api/client";
 import type { SessionSearchResult } from "../api/client";
 
@@ -14,7 +14,7 @@ function formatDate(s: string): string {
  * While a query is entered, results replace `children` (the session list).
  */
 export function SessionSearch({ children }: { children: React.ReactNode }) {
-  const navigate = useNavigate();
+  const sessionNavigate = useSessionNavigate();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SessionSearchResult[] | null>(null);
   const [indexing, setIndexing] = useState(false);
@@ -76,7 +76,7 @@ export function SessionSearch({ children }: { children: React.ReactNode }) {
           {results?.map((r, i) => (
             <button
               key={`${r.sessionId}-${i}`}
-              onClick={() => navigate(`/sessions/${r.sessionId}`)}
+              onClick={() => sessionNavigate(r.sessionId)}
               className="text-left bg-white border border-gray-200 rounded-lg px-3 py-2 hover:border-blue-300 transition-colors"
             >
               <div className="flex items-baseline justify-between gap-2">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { SessionLink } from "./SessionLink";
 import { api, type ProjectAutomation, type ProjectDetail } from "../api/client";
 import { Chip } from "./ui/Chip";
 import { lampClass } from "./StatusBadge";
@@ -163,12 +164,12 @@ export function ProjectPanel({
           <ul className="flex flex-col gap-1">
             {project.escalations.map((e) => (
               <li key={e.id}>
-                <Link
+                <SessionLink
                   to={`/sessions/${e.sessionId}`}
                   className="block border border-orange-300 bg-orange-50 rounded-lg px-2.5 py-1.5 text-xs text-orange-800 break-words hover:bg-orange-100"
                 >
                   {e.message}
-                </Link>
+                </SessionLink>
               </li>
             ))}
           </ul>
@@ -198,14 +199,14 @@ export function ProjectPanel({
           <ul className="flex flex-col gap-0.5">
             {sessions.map((s) => (
               <li key={s.id}>
-                <Link
+                <SessionLink
                   to={`/sessions/${s.id}`}
                   className="flex items-center gap-2 text-sm text-gray-700 rounded px-1.5 py-1 hover:bg-gray-100"
                 >
                   <span className={`w-2 h-2 rounded-full shrink-0 ${lampClass(s.status, s.unread)}`} />
                   <span className="truncate min-w-0">{s.name || s.id}</span>
                   <span className="ml-auto shrink-0 text-xs text-gray-400">{timeAgo(s.updatedAt)}</span>
-                </Link>
+                </SessionLink>
               </li>
             ))}
           </ul>
