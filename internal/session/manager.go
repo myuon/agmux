@@ -468,9 +468,7 @@ func (m *Manager) RecoverStreamProcesses() {
 		m.streamMu.Lock()
 		m.streamProcesses[id] = sp
 		m.streamMu.Unlock()
-		if _, err := m.db.Exec("UPDATE sessions SET holder_pid = ?, updated_at = ? WHERE id = ?", sp.HolderPID(), time.Now(), id); err != nil {
-			m.logger.Error("failed to update holder_pid", "sessionId", id, "pid", sp.HolderPID(), "error", err)
-		}
+		m.recordRespawnedHolder(id, sp.HolderPID())
 		m.logger.Info("recovered stream process via new holder", "sessionId", id, "holderPid", sp.HolderPID())
 	}
 	if err := rows.Err(); err != nil {
@@ -666,7 +664,8 @@ func (m *Manager) updateHolderPID(id string, pid int) {
 }
 
 // recordRespawnedHolder records the PID of a holder newly spawned by the
-// send-time auto-recovery and clears last_error. The error belonged to the
+// send-time auto-recovery or by RecoverStreamProcesses at daemon startup, and
+// clears last_error. The error belonged to the
 // previous holder; once a fresh one is running it is stale, the same as after
 // Reconnect / Restart.
 func (m *Manager) recordRespawnedHolder(id string, pid int) {
