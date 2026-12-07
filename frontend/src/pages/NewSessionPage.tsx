@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useNavigateUp } from "../hooks/useHierNav";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, FolderOpen, SendHorizonal, X } from "lucide-react";
 import { api, type CodexModel, type RoleTemplate } from "../api/client";
@@ -14,6 +15,7 @@ interface ModelOption {
 
 export function NewSessionPage() {
   const navigate = useNavigate();
+  const navigateUp = useNavigateUp();
   const isDesktopPane = useDesktopPane();
 
   const [projectPath, setProjectPath] = useState("");
@@ -117,7 +119,7 @@ export function NewSessionPage() {
         // let the backend auto-title the session from the first message.
         autoName: true,
       });
-      navigate(`/sessions/${created.id}`);
+      navigate(`/sessions/${created.id}`, { replace: true });
       setIsSending(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "セッション作成に失敗しました");
@@ -130,13 +132,13 @@ export function NewSessionPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-3 shrink-0">
         {!isDesktopPane && (
-          <IconButton onClick={() => navigate("/", { viewTransition: true } as never)} title="Back">
+          <IconButton onClick={() => navigateUp("/", "/", { viewTransition: true } as never)} title="Back">
             <ArrowLeft className="w-4 h-4" />
           </IconButton>
         )}
         <h2 className="text-xl sm:text-2xl font-bold flex-1">新規セッション</h2>
         {isDesktopPane && (
-          <IconButton onClick={() => navigate(-1)} title="閉じる">
+          <IconButton onClick={() => navigateUp("/", "/")} title="閉じる">
             <X className="w-4 h-4" />
           </IconButton>
         )}

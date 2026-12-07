@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSessionNavigate } from "../hooks/useHierNav";
 import { useNavigate, useMatch } from "react-router-dom";
 import { motion } from "motion/react";
 import type { Session } from "../types/session";
@@ -53,6 +54,7 @@ interface Props {
 
 export function SessionList({ sessions, onRestartController }: Props) {
   const navigate = useNavigate();
+  const sessionNavigate = useSessionNavigate();
   const sessionMatch = useMatch("/sessions/:id");
   const selectedSessionId = sessionMatch?.params.id ?? null;
   const projectMatch = useMatch("/projects/:path");
@@ -236,7 +238,7 @@ export function SessionList({ sessions, onRestartController }: Props) {
               isSelected={s.id === selectedSessionId}
               completionReport={s.completionReport}
               badge={openChoiceSessions.has(s.id) ? <ChoiceCardsBadge /> : undefined}
-              onClick={() => navigate(`/sessions/${s.id}`, { viewTransition: true } as never)}
+              onClick={() => sessionNavigate(s.id, { viewTransition: true } as never)}
               actions={
                 s.type === "controller" && (s.status === "paused" || s.status === "exited") ? (
                   <SecondaryButton
@@ -288,7 +290,7 @@ export function SessionList({ sessions, onRestartController }: Props) {
             timeAgo={timeAgo}
             onOpenProject={() => navigate(projectUrl(i.p.path))}
             onOpenLoop={(id) => navigate(`/automations/${id}`)}
-            onOpenSession={(id) => navigate(`/sessions/${id}`)}
+            onOpenSession={(id) => sessionNavigate(id)}
           />
         ) : (
           <LoopRow
@@ -297,7 +299,7 @@ export function SessionList({ sessions, onRestartController }: Props) {
             feeders={feedersByTarget.get(i.l.id)}
             timeAgo={timeAgo}
             onOpenLoop={(id) => navigate(`/automations/${id}`)}
-            onOpenSession={(id) => navigate(`/sessions/${id}`)}
+            onOpenSession={(id) => sessionNavigate(id)}
           />
         ),
       )}

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Trash2 } from "lucide-react";
+import { useNavigateUp } from "../hooks/useHierNav";
+import { isArtifactPath } from "../lib/hierNav";
 import { api, type Artifact } from "../api/client";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { Toast } from "../components/ui/Toast";
@@ -69,6 +71,8 @@ function ArtifactView({ id }: { id: string | undefined }) {
   }, [updatedToast]);
 
   const back = artifact ? `/sessions/${artifact.sessionId}` : "/";
+  const navigateUp = useNavigateUp();
+  const goUp = () => navigateUp((prev) => prev === back || isArtifactPath(prev), back);
 
   const remove = async () => {
     if (!id || !window.confirm("この HTML を削除しますか？")) return;
@@ -79,9 +83,9 @@ function ArtifactView({ id }: { id: string | undefined }) {
   return (
     <div className="fixed inset-0 flex flex-col bg-white">
       <div className="shrink-0 flex items-center gap-2 px-2 py-2 border-b border-gray-200">
-        <Link to={back} className="p-2 text-gray-600" aria-label="戻る">
+        <button onClick={goUp} className="p-2 text-gray-600" aria-label="戻る">
           <ArrowLeft size={20} />
-        </Link>
+        </button>
         <h1 className="flex-1 min-w-0 truncate text-sm font-medium text-gray-900">
           {missing ? "見つかりません" : (artifact?.title ?? "")}
         </h1>

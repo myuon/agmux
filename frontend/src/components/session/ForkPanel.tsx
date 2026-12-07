@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { Link } from "react-router-dom";
 import { ChevronDown, ChevronUp, X, GitBranch } from "lucide-react";
 import type { Session } from "../../types/session";
 import { api } from "../../api/client";
+import { SessionLink } from "../SessionLink";
 import { StatusDot } from "../StatusBadge";
 import { StreamOutputView } from "./StreamOutputView";
 import { useWebSocket, useStreamSubscription } from "../../hooks/useWebSocket";
@@ -95,12 +95,12 @@ function ForkStreamPanel({ fork }: { fork: Session }) {
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-100 shrink-0">
         <StatusDot status={forkSession.status} unread={forkSession.unread} />
-        <Link
+        <SessionLink
           to={`/sessions/${fork.id}`}
           className="text-sm font-medium text-blue-600 hover:underline truncate"
         >
           {fork.name}
-        </Link>
+        </SessionLink>
         <span className="text-xs text-gray-400 ml-auto shrink-0">{forkSession.status}</span>
       </div>
       <StreamOutputView

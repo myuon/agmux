@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useSessionNavigate } from "../hooks/useHierNav";
 import { api } from "../api/client";
 import type { NotificationEntry } from "../api/client";
 import { useWebSocket } from "../hooks/useWebSocket";
@@ -30,7 +30,7 @@ function kindConfig(kind: string) {
 
 export function NotificationPanel({ headerExtra }: { headerExtra?: React.ReactNode } = {}) {
   const [notifications, setNotifications] = useState<NotificationEntry[]>([]);
-  const navigate = useNavigate();
+  const sessionNavigate = useSessionNavigate();
 
   const load = useCallback(() => {
     api.getNotifications(100).then(setNotifications).catch(() => {});
@@ -73,7 +73,7 @@ export function NotificationPanel({ headerExtra }: { headerExtra?: React.ReactNo
                   className={`flex items-start gap-3 px-4 py-2.5 hover:bg-gray-50 transition-colors ${
                     n.sessionId ? "cursor-pointer" : ""
                   }`}
-                  onClick={n.sessionId ? () => navigate(`/sessions/${n.sessionId}`) : undefined}
+                  onClick={n.sessionId ? () => sessionNavigate(n.sessionId!) : undefined}
                 >
                   {/* Color bar / dot */}
                   <div className="flex-shrink-0 pt-1.5">
