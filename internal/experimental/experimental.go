@@ -62,6 +62,11 @@ var Features = []Feature{
 		Title:       "アイドル中の自動コンパクト",
 		Description: "Web UI からどのセッションにも 15 分以上メッセージが送られていないとき、文脈が 25 万トークン以上に育った Claude セッションのうち、ターン完了から 15〜50 分たったもの（プロンプトキャッシュが温かいうち）に /compact を送ります。同じセッションには、再び閾値を超えるまで送りません。閾値は config.toml の [idle_compact]（min_context_tokens、min_idle_minutes、max_idle_minutes、user_absent_minutes）で変更できます。",
 	},
+	{
+		Name:        "claude_bridge",
+		Title:       "Claude CLI からの状態報告",
+		Description: "agmux が新しく起動する Claude のプロセスに mod（~/.agmux/claude-bridge/mod）を読み込ませ、ターンの開始・完了と文脈サイズを CLI から直接受け取ります。受け取った値は記録して、stream からの推定と比べるだけです（表示や判定には使いません）。比較は GET /api/claude-bridge/summary で見られます。起動済みのセッションには効きません。",
+	},
 }
 
 // Lookup returns the feature with the given name.

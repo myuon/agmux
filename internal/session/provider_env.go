@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/myuon/agmux/internal/claudebridge"
 )
 
 // appendAgmuxSessionEnv sets AGMUX_SESSION_ID / AGMUX_API_URL for the agent
@@ -70,6 +72,67 @@ func appendClaudeExtraEnv(env []string) []string {
 	if len(set) == 0 {
 		return env
 	}
+	out := make([]string, 0, len(env)+len(set))
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, ok := set[k]; ok {
+			continue
+		}
+		out = append(out, kv)
+	}
+	keys := make([]string, 0, len(set))
+	for k := range set {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		out = append(out, k+"="+set[k])
+	}
+	return out
+}
+
+// ClaudeBridgeEnvSource returns, for a claude session process, the mod folder
+// to add to CLAUDE_CODE_PLUGIN_DIRS and further variables to set (experimental
+// claude_bridge, #1016). An empty dir and nil vars leave the env unchanged.
+type ClaudeBridgeEnvSource func(sessionID string) (pluginDir string, vars map[string]string)
+
+var (
+	claudeBridgeMu     sync.RWMutex
+	claudeBridgeSource ClaudeBridgeEnvSource
+)
+
+// SetClaudeBridgeEnvSource registers the claude_bridge source. nil removes it.
+func SetClaudeBridgeEnvSource(fn ClaudeBridgeEnvSource) {
+	claudeBridgeMu.Lock()
+	claudeBridgeSource = fn
+	claudeBridgeMu.Unlock()
+}
+
+// appendClaudeBridgeEnv adds the claude_bridge mod folder to
+// CLAUDE_CODE_PLUGIN_DIRS (joined to an inherited value with ':') and sets
+// the source's variables, replacing inherited values of the same name.
+func appendClaudeBridgeEnv(env []string, sessionID string) []string {
+	claudeBridgeMu.RLock()
+	fn := claudeBridgeSource
+	claudeBridgeMu.RUnlock()
+	if fn == nil || sessionID == "" {
+		return env
+	}
+	dir, vars := fn(sessionID)
+	if dir == "" {
+		return env
+	}
+	set := map[string]string{}
+	for k, v := range vars {
+		set[k] = v
+	}
+	existing := ""
+	for _, kv := range env {
+		if k, v, _ := strings.Cut(kv, "="); k == claudebridge.EnvPluginDirs {
+			existing = v
+		}
+	}
+	set[claudebridge.EnvPluginDirs] = claudebridge.MergePluginDirs(existing, dir)
 	out := make([]string, 0, len(env)+len(set))
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
