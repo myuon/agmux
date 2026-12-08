@@ -2687,6 +2687,17 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mcpServer := mcp.NewServerForHTTP(sessionID, apiURL)
+	if acceptsEventStream(r) && isMCPToolCall(body) {
+		// Tool calls such as escalate and permission_prompt block until the
+		// user answers. Claude Code aborts an HTTP MCP request when no
+		// response headers arrive within 60s (unless the server entry has a
+		// larger timeout, which CLI processes started with an older config
+		// lack), so reply as SSE: headers now, keep-alives, result last.
+		writeMCPEventStream(w, func() []byte {
+			return mcpServer.HandleJSONRPCContext(r.Context(), body)
+		}, mcpKeepAliveInterval)
+		return
+	}
 	respBody := mcpServer.HandleJSONRPCContext(r.Context(), body)
 	if respBody == nil {
 		// Notification — no response needed
