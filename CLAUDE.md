@@ -39,6 +39,11 @@ make dev          # dev mode (frontend dev server + go run)
 agmux update
 ```
 
+### リリース後の反映
+- `agmux update` の前に、Release workflow が成功したことを確認する（`gh run list` など）。
+- リリースが失敗していると、`agmux update` は「最新です」と返して本番が古いまま残ることがある。「最新です」の表示だけで反映済みと判断しない。
+- macOS ランナーが混むと job が開始されずに打ち切られることがある。失敗した job は再実行し、成功を確認してから update する。
+
 ## イシュー管理
 
 - イシュー管理は **gh issue** (GitHub Issues) を全面的に使用する
