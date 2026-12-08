@@ -13,6 +13,7 @@ import { worktreeIsolationLines } from "./worktreeIsolation";
 import { nonUtf8ReadLines } from "./nonUtf8Read";
 import { webFetchSplitNoteLines } from "./webFetchSplitNote";
 import { readSizeLimitLines } from "./readSizeLimit";
+import { oversizedResultLines } from "./oversizedResult";
 import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
 import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
@@ -349,6 +350,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Read size limit",
     description: "Read のサイズ超過エラー（モデル向けの指示を除いて表示）",
     lines: readSizeLimitLines,
+  },
+  {
+    id: "oversized-result",
+    type: "stream",
+    label: "Oversized tool result",
+    description: "MCP の結果が大きすぎてファイルに保存されたときの通知（モデル向けの指示を除いて表示）",
+    lines: oversizedResultLines,
   },
   {
     id: "worktree-isolation",
