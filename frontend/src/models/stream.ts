@@ -779,6 +779,7 @@ function cleanToolResultText(result: string): string {
     rewriteNonUtf8Note,
     rewriteSubagentReportFileBlocked,
     rewriteListAgentsSelfNote,
+    rewriteClaudeDocsViewerHint,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
 }
@@ -801,6 +802,16 @@ const LIST_AGENTS_SELF_NOTE_RE =
   /^This session is (.+?) — the name other sessions use to message it \(it is not listed below; a message to it would be a message to yourself\)\.(?=\n|$)/;
 export function rewriteListAgentsSelfNote(result: string): string {
   return result.replace(LIST_AGENTS_SELF_NOTE_RE, (_, name: string) => `このセッション: ${name}`);
+}
+
+// The Claude Docs connector appends a long model-facing instruction after the
+// JSON of a doc-creating batch result:
+// "The doc's viewer is at https://claude.ai/artifact/<id> — NOT open for the user yet. Open it NOW, ..."
+// Keep the doc URL, drop the instruction. Only the exact leading wording is matched.
+const CLAUDE_DOCS_VIEWER_HINT_RE =
+  /\n*The doc's viewer is at (https:\/\/claude\.ai\/artifact\/\S+) — NOT open for the user yet\. Open it NOW[\s\S]*$/;
+export function rewriteClaudeDocsViewerHint(result: string): string {
+  return result.replace(CLAUDE_DOCS_VIEWER_HINT_RE, (_, url: string) => `\n\nドキュメント: ${url}`);
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
