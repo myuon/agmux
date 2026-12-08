@@ -348,6 +348,21 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
     };
   }
 
+  // agmux が idle_compact（experimental）で /compact を送る直前に記録する行
+  if (subtype === "agmux_idle_compact") {
+    const tokens = typeof raw.context_tokens === "number" && raw.context_tokens > 0
+      ? `${Math.round(raw.context_tokens / 1000)}k tokens`
+      : "";
+    const idle = typeof raw.idle_minutes === "number" ? `${raw.idle_minutes}分間アイドル` : "";
+    const detail = [tokens, idle].filter(Boolean).join("・");
+    return {
+      kind: "system_event",
+      eventType: "idle_compact",
+      label: "ユーザー不在のため、アイドル中に自動コンパクトしました",
+      detail: detail ? `(${detail})` : undefined,
+    };
+  }
+
   if (subtype === "status") {
     const status = raw.status as string | null;
     if (status === "compacting") {

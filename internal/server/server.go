@@ -52,6 +52,7 @@ type Server struct {
 	escalations      *EscalationStore
 	choice           choiceState
 	suggest          suggestState
+	idleCompact      idleCompactState
 	permissions     *PermissionStore
 	otelReceiver     *otel.Receiver
 	sqlDB            *sql.DB
@@ -99,6 +100,7 @@ func New(sessions session.SessionService, hub *Hub, devMode bool, logger *slog.L
 	s.initSearch()
 	s.initLearning()
 	s.initSuggestions()
+	s.initIdleCompact()
 
 	// Wire real-time stream updates via WebSocket
 	sessions.SetOnNewLines(func(sessionID string, newLines []string, total int) {
@@ -190,7 +192,7 @@ func (s *Server) setupRoutes() {
 		r.Use(cors.Handler(cors.Options{
 			AllowedOrigins:   []string{"http://localhost:5173"},
 			AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-			AllowedHeaders:   []string{"Content-Type"},
+			AllowedHeaders:   []string{"Content-Type", clientHeader},
 			AllowCredentials: true,
 		}))
 	}
@@ -690,6 +692,7 @@ func (s *Server) sendToSession(w http.ResponseWriter, r *http.Request) {
 			MediaType: img.MediaType,
 		})
 	}
+	s.noteHumanSend(r)
 	if err := s.sessions.SendKeysWithImages(id, req.Text, images); err != nil {
 		if errors.Is(err, session.ErrSessionNotFound) {
 			writeError(w, http.StatusNotFound, err.Error())
@@ -1750,6 +1753,7 @@ func (s *Server) updateConfig(w http.ResponseWriter, r *http.Request) {
 	cfg.Experimental = current.Experimental
 	cfg.Retention = current.Retention
 	cfg.LearningInbox = current.LearningInbox
+	cfg.IdleCompact = current.IdleCompact
 	// Preserve background_task_notification_interval if the request omitted it
 	// (older clients may not send the field).
 	if cfg.Daemon.BackgroundTaskNotificationInterval == "" {

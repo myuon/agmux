@@ -32,6 +32,8 @@ type Config struct {
 	Templates       []RoleTemplate      `toml:"templates" json:"templates"`
 	PromptTemplates []PromptTemplate    `toml:"prompt_templates" json:"prompt_templates"`
 	LearningInbox   LearningInboxConfig `toml:"learning_inbox,omitempty"`
+	// IdleCompact holds the thresholds of the idle_compact experimental feature.
+	IdleCompact IdleCompactConfig `toml:"idle_compact,omitempty"`
 	// Retention controls automatic deletion of old logs / OTel rows / streams.
 	Retention RetentionConfig `toml:"retention" json:"retention"`
 	// Experimental holds opt-in feature flags (see internal/experimental).
@@ -175,6 +177,50 @@ type ClaudeConfig struct {
 type LearningInboxConfig struct {
 	// Model used to review finished sessions (default: haiku).
 	Model string `toml:"model,omitempty" json:"model,omitempty"`
+}
+
+// IdleCompactConfig configures the idle_compact experimental feature: while
+// nobody is using agmux, Claude sessions whose context has grown large are sent
+// /compact while their prompt cache is still warm. Zero values select the
+// defaults below.
+type IdleCompactConfig struct {
+	// MinContextTokens is the context size (input + cache_read +
+	// cache_creation of the latest assistant message) at or above which a
+	// session is compacted. Default 250000.
+	MinContextTokens int64 `toml:"min_context_tokens,omitempty" json:"min_context_tokens,omitempty"`
+	// MinIdleMinutes / MaxIdleMinutes bound the time since the session's last
+	// turn ended. The upper bound keeps compaction inside the 1h prompt cache
+	// TTL. Defaults 15 / 50.
+	MinIdleMinutes int `toml:"min_idle_minutes,omitempty" json:"min_idle_minutes,omitempty"`
+	MaxIdleMinutes int `toml:"max_idle_minutes,omitempty" json:"max_idle_minutes,omitempty"`
+	// UserAbsentMinutes is how long no human must have sent a message from the
+	// Web UI (to any session). Default 15.
+	UserAbsentMinutes int `toml:"user_absent_minutes,omitempty" json:"user_absent_minutes,omitempty"`
+}
+
+// Defaults of IdleCompactConfig.
+const (
+	DefaultIdleCompactMinContextTokens  = 250000
+	DefaultIdleCompactMinIdleMinutes    = 15
+	DefaultIdleCompactMaxIdleMinutes    = 50
+	DefaultIdleCompactUserAbsentMinutes = 15
+)
+
+// Effective returns c with zero (or negative) fields replaced by defaults.
+func (c IdleCompactConfig) Effective() IdleCompactConfig {
+	if c.MinContextTokens <= 0 {
+		c.MinContextTokens = DefaultIdleCompactMinContextTokens
+	}
+	if c.MinIdleMinutes <= 0 {
+		c.MinIdleMinutes = DefaultIdleCompactMinIdleMinutes
+	}
+	if c.MaxIdleMinutes <= 0 {
+		c.MaxIdleMinutes = DefaultIdleCompactMaxIdleMinutes
+	}
+	if c.UserAbsentMinutes <= 0 {
+		c.UserAbsentMinutes = DefaultIdleCompactUserAbsentMinutes
+	}
+	return c
 }
 
 // ClaudePermissionMode returns the effective permission mode, defaulting to DefaultPermissionMode.

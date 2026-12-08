@@ -57,6 +57,11 @@ var Features = []Feature{
 		Title:       "Claude の再ログイン",
 		Description: "Claude のログイン切れを検知して画面上部に知らせ、その間は Automation の発火を止めます。スマホからでも、ホストで claude auth login を起動して表示される URL で承認し、コードを貼れば再ログインできます。同じ手順で claude setup-token の長期トークン（期限1年）を作ると、シークレット CLAUDE_CODE_OAUTH_TOKEN に保存され、claude のセッションに渡されます（期限の2週間前に通知します）。",
 	},
+	{
+		Name:        "idle_compact",
+		Title:       "アイドル中の自動コンパクト",
+		Description: "Web UI からどのセッションにも 15 分以上メッセージが送られていないとき、文脈が 25 万トークン以上に育った Claude セッションのうち、ターン完了から 15〜50 分たったもの（プロンプトキャッシュが温かいうち）に /compact を送ります。同じセッションには、再び閾値を超えるまで送りません。閾値は config.toml の [idle_compact]（min_context_tokens、min_idle_minutes、max_idle_minutes、user_absent_minutes）で変更できます。",
+	},
 }
 
 // Lookup returns the feature with the given name.

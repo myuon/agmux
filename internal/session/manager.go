@@ -35,6 +35,8 @@ type Manager struct {
 	notifyInterval     time.Duration
 	streamProcesses    map[string]*HolderStreamProcess
 	streamMu           sync.Mutex
+	// idleCompact tracks compactions sent by SendIdleCompact (#1007).
+	idleCompact idleCompactPending
 	// deletingSet tracks sessions currently being deleted so that auto-recovery
 	// (RecoverStreamProcesses, SendKeysWithImages) does not spawn a new holder
 	// while Delete() is in progress.
@@ -1533,7 +1535,13 @@ func (m *Manager) wireSessionIDCallback(sessionID string, sp *HolderStreamProces
 		m.logger.Info("turn completed (result event detected), setting status to idle",
 			"sessionId", sid,
 		)
-		if err := m.UpdateStatus(sid, StatusIdle); err != nil {
+		updateIdle := m.UpdateStatus
+		if m.takeIdleCompactKeepRead(sid) {
+			// The turn was an automatic idle compaction (#1007): it must not
+			// make the session unread.
+			updateIdle = m.updateStatusKeepRead
+		}
+		if err := updateIdle(sid, StatusIdle); err != nil {
 			m.logger.Error("failed to update status after turn complete", "sessionId", sid, "error", err)
 		}
 		// Mark that at least one full turn has completed so auto-recovery can safely use --resume.
@@ -1551,6 +1559,7 @@ func (m *Manager) wireSessionIDCallback(sessionID string, sp *HolderStreamProces
 		}
 	})
 	sp.SetOnTurnFailed(func(sid string) {
+		m.clearIdleCompactPending(sid)
 		// Only armed (automation) sessions react to a failed turn; for all
 		// others the status handling is unchanged.
 		if !m.isAutoStopArmed(sid) {
@@ -1767,6 +1776,8 @@ func (m *Manager) SendKeysWithImages(id string, text string, images []ImageData)
 	// A message from outside means someone is using the session: it is no
 	// longer subject to automation auto-stop.
 	m.disarmAutoStop(id)
+	// Its next turn is no longer only an idle compaction.
+	m.clearIdleCompactPending(id)
 	if err := m.sendKeysWithImages(id, text, images); err != nil {
 		return err
 	}
