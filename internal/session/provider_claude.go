@@ -106,6 +106,8 @@ func (p *ClaudeProvider) BuildStreamCommand(opts StreamOpts) *exec.Cmd {
 	cmd.Env = appendAgmuxSessionEnv(cmd.Env, opts)
 	// The long-lived token, when one is set up (#833).
 	cmd.Env = appendClaudeExtraEnv(cmd.Env)
+	// The claude_bridge mod, while that experimental feature is on (#1016).
+	cmd.Env = appendClaudeBridgeEnv(cmd.Env, opts.SessionID)
 	return cmd
 }
 

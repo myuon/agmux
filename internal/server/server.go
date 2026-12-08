@@ -53,6 +53,8 @@ type Server struct {
 	choice           choiceState
 	suggest          suggestState
 	idleCompact      idleCompactState
+	// claudeBridgeAfterDelay overrides claudeBridgeAfterDelay (tests).
+	claudeBridgeAfterDelay time.Duration
 	permissions     *PermissionStore
 	otelReceiver     *otel.Receiver
 	sqlDB            *sql.DB
@@ -290,6 +292,8 @@ func (s *Server) setupRoutes() {
 		r.Get("/host-info", s.getHostInfo)
 		r.Get("/experimental", s.listExperimental)
 		r.Put("/experimental/{name}", s.setExperimental)
+		r.Post("/claude-bridge/sessions/{id}/events", s.receiveClaudeBridgeEvent)
+		r.Get("/claude-bridge/summary", s.claudeBridgeSummary)
 		r.Get("/search", s.searchSessions)
 		r.Get("/learning/proposals", s.listLearningProposals)
 		r.Post("/learning/proposals/{pid}/accept", s.acceptLearningProposal)
