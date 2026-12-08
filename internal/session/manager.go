@@ -2733,6 +2733,15 @@ func (m *Manager) Restart(id string) error {
 		return fmt.Errorf("session %s has no CLI session ID; cannot resume conversation", id)
 	}
 
+	// The Claude CLI may delete old transcripts. If the file is gone, a
+	// long-running process holds the only copy of the conversation in memory,
+	// so abort before stopping it.
+	if m.getProvider(s.Provider).Name() == ProviderClaude {
+		if err := checkClaudeTranscriptExists(s.ProjectPath, cliSessionID); err != nil {
+			return fmt.Errorf("session %s: refusing to restart: %w", id, err)
+		}
+	}
+
 	// Hold spawnMu across the kill -> spawn -> DB update sequence so that the
 	// SendKeysWithImages auto-recovery path (which also takes spawnMu before
 	// spawning) cannot spawn a second holder for the same session while we are
@@ -2749,12 +2758,9 @@ func (m *Manager) Restart(id string) error {
 		return fmt.Errorf("reset session status: %w", err)
 	}
 
-	if err := m.respawnHolderLocked(s, true, cliSessionID, nil); err != nil {
-		return err
-	}
-
-	_, err = m.db.Exec("UPDATE sessions SET status = ?, last_error = NULL, updated_at = ? WHERE id = ?", string(StatusWorking), time.Now(), id)
-	return err
+	// No prompt is sent on restart, so the CLI waits for input and no result
+	// will ever arrive: the session stays idle (set above), not working.
+	return m.respawnHolderLocked(s, true, cliSessionID, nil)
 }
 
 // respawnHolderLocked stops the session's current holder/CLI and spawns a new
