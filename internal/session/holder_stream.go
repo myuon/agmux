@@ -379,6 +379,15 @@ func contextTokensFromLine(line []byte) (int64, bool) {
 	return 0, false
 }
 
+// assistantContextTokens returns the context size from an assistant line's
+// message.usage (main thread only).
+func assistantContextTokens(line []byte) (int64, bool) {
+	if !bytes.Contains(line, []byte(`"type":"assistant"`)) {
+		return 0, false
+	}
+	return contextTokensFromLine(line)
+}
+
 // usageInfo is a minimal struct for parsing token usage from an assistant
 // message's "usage" field.
 type usageInfo struct {
@@ -791,9 +800,14 @@ func (sp *HolderStreamProcess) readLoop() {
 		}
 		switch ev.Type {
 		case "assistant":
+			// Claude puts usage in message.usage (main thread only); other
+			// providers emit it at the top level.
 			var au assistantUsage
 			if json.Unmarshal([]byte(line), &au) == nil {
 				tokens := au.Usage.InputTokens + au.Usage.CacheCreationInputTokens + au.Usage.CacheReadInputTokens
+				if n, ok := assistantContextTokens([]byte(line)); ok {
+					tokens = n
+				}
 				if tokens > 0 {
 					sp.mu.Lock()
 					changed := sp.contextTokens != tokens
