@@ -17,6 +17,11 @@ describe("stripWorktreeIsolationHint", () => {
     expect(stripWorktreeIsolationHint(`${refusal(reason)} ${hint}`)).toBe(refusal(reason));
   });
 
+  it("handles a worktree-isolated session", () => {
+    const sessionRefusal = `This session is isolated in the worktree ${WT}, but this command names git in a form too complex to verify that it stays inside the worktree. Refusing to run it — a worktree-isolated session's git operations must target its own worktree.`;
+    expect(stripWorktreeIsolationHint(`${sessionRefusal} Split it into plain, separate commands and run them from ${WT}.`)).toBe(sessionRefusal);
+  });
+
   it("leaves other text unchanged", () => {
     const known = `${refusal("is too complex")} Run the plain command from ${WT}.`;
     for (const text of ["ok", refusal("is too complex"), `${refusal("is too complex")} Something new.`, `log: ${known}`, `${known}\nmore output`]) {
