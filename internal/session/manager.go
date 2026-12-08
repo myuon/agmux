@@ -1930,8 +1930,12 @@ func (m *Manager) sendKeysWithImages(id string, text string, images []ImageData)
 			return nil
 		}
 
+		if err := checkResumableTranscript(provider, s.ProjectPath, cliSessionID, canResume); err != nil {
+			return fmt.Errorf("session %s: cannot resume conversation: %w", id, err)
+		}
+
 		m.killStaleHolder(id)
-		hsp, err := StartHolderStreamProcess(StreamOpts{
+		hsp, err := m.startHolder(StreamOpts{
 			SessionID:     s.ID,
 			ProjectPath:   s.ProjectPath,
 			MCPConfigPath: mcpPath,
@@ -2663,15 +2667,6 @@ func (m *Manager) Reconnect(id string) error {
 
 	provider := m.getProvider(s.Provider)
 
-	// Stop existing stream process if any
-	m.stopStreamProcess(id)
-
-	// Generate fresh MCP config
-	mcpConfigPath, err := provider.SetupMCP(id, m.apiPort)
-	if err != nil {
-		return fmt.Errorf("write mcp config: %w", err)
-	}
-
 	// Resume the existing CLI session to preserve conversation history.
 	// Prefer DB-stored cli_session_id; fall back to JSONL file scan.
 	cliSessionID := s.CliSessionID
@@ -2683,6 +2678,22 @@ func (m *Manager) Reconnect(id string) error {
 	// If conversation_started is false, resuming a non-existent conversation
 	// causes "No conversation found with session ID" errors.
 	canResume := s.ConversationStarted
+
+	// If the CLI transcript is gone, --resume exits 1 with "No conversation
+	// found". Check before stopping the existing process, which may hold the
+	// only copy of the conversation in memory.
+	if err := checkResumableTranscript(provider, s.ProjectPath, cliSessionID, canResume); err != nil {
+		return fmt.Errorf("session %s: refusing to reconnect: %w", id, err)
+	}
+
+	// Stop existing stream process if any
+	m.stopStreamProcess(id)
+
+	// Generate fresh MCP config
+	mcpConfigPath, err := provider.SetupMCP(id, m.apiPort)
+	if err != nil {
+		return fmt.Errorf("write mcp config: %w", err)
+	}
 
 	m.killStaleHolder(id)
 	sp, err := m.startHolder(StreamOpts{
