@@ -639,7 +639,24 @@ function isProviderCoLocatedTools(provider?: string): boolean {
 // (e.g. "No such tool available", blocked commands). Show only the inner text.
 export function stripToolUseErrorTag(result: string): string {
   const m = result.match(/^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/);
-  return m ? stripNoSuchToolGuidance(stripUnloadedToolSchemaNote(shortenUnparsableJsonInputError(m[1]))) : result;
+  return m ? stripFileToolErrorHint(stripNoSuchToolGuidance(stripUnloadedToolSchemaNote(shortenUnparsableJsonInputError(m[1])))) : result;
+}
+
+// Edit / Write / Read errors state what went wrong and then tell the model what to do next
+// ("Read it again before ...", "set replace_all to true ...", "Use a skill for ...").
+// Keep the facts (including the echoed "String: ..." part) and drop the instructions.
+// Each pattern is the exact known wording, anchored to the start or end of the error, so that
+// the same words inside the echoed file content are kept.
+const FILE_TOOL_ERROR_HINT_RES = [
+  /^(File has been modified since read, either by the user or by a linter\.) Read it again before attempting to write it\.\s*$/,
+  /^(File content has changed since it was last read\. This commonly happens when a linter or formatter run via Bash rewrites the file\.) Call Read on this file to refresh, then retry the edit\.\s*$/,
+  /^(File has not been read yet\.) Read it first before writing to it\.\s*$/,
+  /^(Found \d+ matches of the string to replace, but replace_all is false\.) To replace all occurrences, set replace_all to true\. To replace only one occurrence, please provide more context to uniquely identify the instance\.(?=\n|$)/,
+  /^(String to replace not found in file\.\n[\s\S]*\n\(note: Edit also tried swapping \\uXXXX escapes and their characters; neither form matched, so the mismatch is likely elsewhere in old_string\.) Re-read the file and copy the exact surrounding text(?=\.\)\s*$)\./,
+  /^(This tool cannot read binary files\. The file appears to be a binary [^\n]*? file\.) Use a skill for this file type if one is available, or a shell command or script that can read the format\.\s*$/,
+];
+function stripFileToolErrorHint(text: string): string {
+  return FILE_TOOL_ERROR_HINT_RES.reduce((t, re) => t.replace(re, "$1"), text);
 }
 
 // When the tool input cannot be parsed as JSON, Claude Code echoes the raw input
