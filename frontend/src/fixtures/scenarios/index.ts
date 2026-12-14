@@ -17,6 +17,7 @@ import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
 import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
 import { taskSummaryHarnessNoteLines } from "./taskSummaryHarnessNote";
+import { agentTerminatedEarlyLines } from "./agentTerminatedEarly";
 import { monitorLines } from "./monitor";
 import { scheduleWakeupLines } from "./scheduleWakeup";
 import { taskStopLines } from "./taskStop";
@@ -328,6 +329,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Task Summary Harness Note",
     description: "サブエージェントの完了通知の末尾に付くモデル向け注記を除いて表示",
     lines: taskSummaryHarnessNoteLines,
+  },
+  {
+    id: "agent-terminated-early",
+    type: "stream",
+    label: "Agent Terminated Early",
+    description: "API エラーで打ち切られたサブエージェントの hand-back からフレームを外し、エラーと途中までの出力である旨を残す",
+    lines: agentTerminatedEarlyLines,
   },
   {
     id: "modified-on-disk-note",
