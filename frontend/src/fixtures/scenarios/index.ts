@@ -291,7 +291,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "write-alias",
     type: "stream",
     label: "Write (path/file_text)",
-    description: "Write が path / file_text エイリアスで呼ばれてもファイル名と本文を表示する",
+    description: "Write が path / file_text エイリアスで呼ばれてもファイル名と本文を表示し、結果末尾のモデル向け注記を隠す",
     lines: writeAliasLines,
   },
   {
