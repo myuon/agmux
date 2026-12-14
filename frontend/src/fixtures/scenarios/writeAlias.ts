@@ -26,7 +26,8 @@ export const writeAliasLines = [
         {
           type: "tool_result",
           tool_use_id: "toolu_write_alias_1",
-          content: "File created successfully at: /tmp/speed_inventory.md",
+          content:
+            "File created successfully at: /tmp/speed_inventory.md (file state is current in your context — no need to Read it back)\n\nNote: Write's parameters are named `file_path` and `content`. `path` was read as `file_path`. `file_text` was read as `content`.",
         },
       ],
     },

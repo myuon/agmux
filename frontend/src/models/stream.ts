@@ -717,6 +717,16 @@ export function stripFileStateNote(result: string): string {
   return result.replace(/\s*\(file state is current in your context — no need to Read it back\)(\s*)$/, "$1");
 }
 
+// When a tool is called with aliased parameter names (e.g. Write with `path` / `file_text`),
+// Claude Code appends a model-facing note to the result:
+// "\n\nNote: Write's parameters are named `file_path` and `content`. `path` was read as `file_path`."
+// Drop only that exact trailing note.
+const PARAM_ALIAS_NOTE_RE =
+  /\s*Note: [A-Za-z]+'s parameters are named `\w+`(?:, `\w+`)*,? and `\w+`\.(?: `\w+` was read as `\w+`\.)+\s*$/;
+export function stripParamAliasNote(result: string): string {
+  return result.replace(PARAM_ALIAS_NOTE_RE, "");
+}
+
 // Claude Code appends a model-facing instruction to WebSearch results. Drop it from the display.
 const WEB_SEARCH_REMINDER = "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.";
 export function stripWebSearchReminder(result: string): string {
@@ -766,6 +776,7 @@ function cleanToolResultText(result: string): string {
   const steps = [
     stripFetchedWebContentTag,
     stripWebSearchReminder,
+    stripParamAliasNote,
     stripFileStateNote,
     stripStaleReadHint,
     rewriteWebFetchNote,
