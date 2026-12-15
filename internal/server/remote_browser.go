@@ -25,6 +25,7 @@ type RemoteBrowser interface {
 	PrimaryAgentTab(ctx context.Context, key string) (string, error)
 	AttachAgentTab(ctx context.Context, key, targetID string) (*browser.UserTab, error)
 	CloseAgentTab(ctx context.Context, key string) error
+	HasAgentTab(key string) bool
 	ServeAgentCDP(ctx context.Context, key string, client *websocket.Conn) error
 	Shutdown(ctx context.Context)
 }
@@ -193,6 +194,14 @@ func (s *Server) remoteBrowserAgentCDP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "session not found")
 		return
 	}
+	// Decide before the upgrade: once upgraded, agent-browser shows only
+	// "CDP response channel closed" whatever we send, but it does show the
+	// HTTP status of a refused handshake.
+	if code, err := s.prepareAgentCDP(r.Context(), id); err != nil {
+		s.logger.Warn("agent cdp refused", "sessionId", id, "error", err)
+		writeError(w, code, err.Error())
+		return
+	}
 	up := websocket.Upgrader{
 		// CLI clients send no Origin; a browser page (any Origin that is not
 		// same-site) must not reach the logged-in Chrome through here.
@@ -212,6 +221,24 @@ func (s *Server) remoteBrowserAgentCDP(w http.ResponseWriter, r *http.Request) {
 		!websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
 		s.logger.Debug("agent cdp closed", "sessionId", id, "error", err.Error())
 	}
+}
+
+// prepareAgentCDP makes the agent CDP endpoint usable for sessionID before
+// the WebSocket upgrade. A session that was given a tab (it called
+// get_logged_in_browser) gets Chrome and its tab back the same way the tool
+// would do it, so a Chrome that exited in the meantime does not strand the
+// agent. A session that was never given a tab is refused with 409.
+func (s *Server) prepareAgentCDP(ctx context.Context, sessionID string) (int, error) {
+	if !s.remoteBrowser.HasAgentTab(sessionID) {
+		return http.StatusConflict, browser.ErrNoAgentTab
+	}
+	if _, err := s.remoteBrowser.AgentTab(ctx, sessionID); err != nil {
+		if errors.Is(err, browser.ErrChromeNotFound) {
+			return http.StatusUnprocessableEntity, err
+		}
+		return http.StatusServiceUnavailable, fmt.Errorf("restore agent tab: %w", err)
+	}
+	return 0, nil
 }
 
 // resolveHandoffTarget returns the live agent tab of sessionID for a new

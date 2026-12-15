@@ -22,6 +22,11 @@ type fakeRB struct {
 	primary map[string]string
 	// attached records AttachAgentTab calls as "session/target".
 	attached []string
+	// hasTab lists sessions HasAgentTab reports as allocated.
+	hasTab map[string]bool
+	// agentTabErr is returned by AgentTab; agentTabCalls counts calls.
+	agentTabErr   error
+	agentTabCalls int
 }
 
 func (f *fakeRB) Start(ctx context.Context) (browser.Status, error) {
@@ -40,8 +45,14 @@ func (f *fakeRB) UserTab(ctx context.Context) (*browser.UserTab, error) {
 	return nil, context.Canceled
 }
 func (f *fakeRB) AgentTab(ctx context.Context, key string) (browser.AgentTab, error) {
-	return browser.AgentTab{}, context.Canceled
+	f.agentTabCalls++
+	if f.agentTabErr != nil {
+		return browser.AgentTab{}, f.agentTabErr
+	}
+	f.running = true
+	return browser.AgentTab{TargetID: "t-" + key}, nil
 }
+func (f *fakeRB) HasAgentTab(key string) bool { return f.hasTab[key] }
 func (f *fakeRB) PrimaryAgentTab(ctx context.Context, key string) (string, error) {
 	if id, ok := f.primary[key]; ok {
 		return id, nil
@@ -183,5 +194,37 @@ func TestRemoteBrowserUnconfigured(t *testing.T) {
 	w := do(newRBHandler(false, nil), "GET", "/api/remote-browser/status", "127.0.0.1:1", nil)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("code = %d", w.Code)
+	}
+}
+
+func TestPrepareAgentCDP(t *testing.T) {
+	cases := []struct {
+		name      string
+		hasTab    bool
+		tabErr    error
+		wantCode  int
+		wantCalls int
+		wantRun   bool
+	}{
+		{name: "never allocated", hasTab: false, wantCode: http.StatusConflict},
+		{name: "chrome exited: relaunched", hasTab: true, wantCode: 0, wantCalls: 1, wantRun: true},
+		{name: "chrome missing", hasTab: true, tabErr: browser.ErrChromeNotFound, wantCode: http.StatusUnprocessableEntity, wantCalls: 1},
+		{name: "relaunch failed", hasTab: true, tabErr: context.DeadlineExceeded, wantCode: http.StatusServiceUnavailable, wantCalls: 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rb := &fakeRB{hasTab: map[string]bool{"s1": c.hasTab}, agentTabErr: c.tabErr}
+			s := &Server{logger: slog.New(slog.NewTextHandler(io.Discard, nil)), remoteBrowser: rb}
+			code, err := s.prepareAgentCDP(context.Background(), "s1")
+			if code != c.wantCode || (err == nil) != (c.wantCode == 0) {
+				t.Fatalf("code=%d err=%v, want code %d", code, err, c.wantCode)
+			}
+			if rb.agentTabCalls != c.wantCalls || rb.running != c.wantRun {
+				t.Errorf("AgentTab calls=%d running=%v, want %d %v", rb.agentTabCalls, rb.running, c.wantCalls, c.wantRun)
+			}
+			if c.wantCode == http.StatusConflict && !strings.Contains(err.Error(), "get_logged_in_browser") {
+				t.Errorf("err = %v, want guidance", err)
+			}
+		})
 	}
 }
