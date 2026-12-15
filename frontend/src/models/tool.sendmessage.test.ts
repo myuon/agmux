@@ -40,6 +40,14 @@ describe("formatSendMessageResult", () => {
     );
   });
 
+  it("shows a cross-session delivery to a uds address with only the delivery state", () => {
+    const input =
+      '{"success":true,"message":"“Reply: fix released” → uds:/tmp/cc-socks/7559.sock; in that session\'s inbox, not yet read by its Claude — a [Cross-session delivery notice] follows if that session holds it (usually a different permission mode) or refuses it","msg_id":"89c7b88a-4993-445b-a0d7-371ca9090ab4"}';
+    expect(formatSendMessageResult(input)).toBe(
+      "“Reply: fix released” → uds:/tmp/cc-socks/7559.sock (another session; in its inbox, not yet read)",
+    );
+  });
+
   it("shows an unreachable recipient without the ListAgents instruction", () => {
     const input =
       '{"success":false,"message":"No agent named \'crypto-agent-lab-de\' is reachable. Did you mean: crypto-agent-lab-6d?\\nUse ListAgents to see everyone you can message."}';
