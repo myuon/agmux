@@ -1,6 +1,7 @@
 // --- Stream mode types and helpers ---
 
 import { stripBlockedSleepHint } from "./blockedSleepHint";
+import { stripAgmuxToolResultHints } from "./agmuxToolResultHints";
 import { rewriteToolRejectedMessage } from "./toolRejectedMessage";
 import { stripWorktreeIsolationHint } from "./worktreeIsolationHint";
 
@@ -779,6 +780,7 @@ function cleanToolResultText(result: string): string {
     rewriteNonUtf8Note,
     rewriteSubagentReportFileBlocked,
     rewriteListAgentsSelfNote,
+    stripAgmuxToolResultHints,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
 }
