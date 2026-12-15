@@ -286,6 +286,19 @@ export function cleanCompactSummary(text: string): string {
     .trim();
 }
 
+// Output of a local slash command (e.g. /compact) the CLI replays as a user
+// message: "<local-command-stdout>Compacted </local-command-stdout>". It is not
+// something the user typed, so show it as a system row without the tags.
+export function parseLocalCommandOutput(text: string, command?: string): StreamDisplayItem | null {
+  const m = text.trim().match(/^<local-command-(stdout|stderr)>([\s\S]*)<\/local-command-\1>$/);
+  if (!m) return null;
+  const name = command ? `/${command} ` : "ローカルコマンド";
+  const isErr = m[1] === "stderr";
+  const label = isErr ? `${name}のエラー出力` : `${name}の出力`;
+  const detail = m[2].trim();
+  return { kind: "system_event", eventType: isErr ? "local_command_stderr" : "local_command_stdout", label, detail: detail || undefined };
+}
+
 // Labels a user text block the CLI marked isSynthetic.
 export function parseSyntheticUserText(text: string): StreamDisplayItem {
   const trimmed = text.trim();
@@ -1437,6 +1450,21 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           else groups.push({ role: "system", items: sysItems });
         }
         continue;
+      }
+
+      // Replayed output of a local slash command (e.g. /compact): system row, not a user bubble.
+      {
+        const content = entry.message?.content;
+        const texts = typeof content === "string" ? [content] : blocks.filter((b) => b.type === "text" && b.text).map((b) => b.text as string);
+        const command = (entry as { local_command_run?: { command?: unknown } }).local_command_run?.command;
+        const localItems = texts.map((t) => parseLocalCommandOutput(t, typeof command === "string" ? command : undefined));
+        if (localItems.length > 0 && localItems.every((x) => x !== null) && blocks.every((b) => b.type === "text")) {
+          const sysItems = localItems as StreamDisplayItem[];
+          const last = groups[groups.length - 1];
+          if (last && last.role === "system" && last !== compactingGroup) last.items.push(...sysItems);
+          else groups.push({ role: "system", items: sysItems });
+          continue;
+        }
       }
 
       // Only show user text/image content (tool_results are merged into assistant tool_call items)
