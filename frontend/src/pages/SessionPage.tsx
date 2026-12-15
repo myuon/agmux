@@ -28,6 +28,7 @@ import { StatusDot } from "../components/StatusBadge";
 import { useMarkSessionRead } from "../hooks/useMarkSessionRead";
 import { setActiveSessionName } from "../activeSession";
 import { useWebSocket, useStreamSubscription } from "../hooks/useWebSocket";
+import { applyStreamCursor } from "../lib/streamCursor";
 import { useVisibleInterval } from "../hooks/usePageVisible";
 import { ChoiceCardsStream } from "../components/session/ChoiceCards";
 import { StreamOutputView, ActiveTasksPanel } from "../components/session/StreamOutputView";
@@ -521,29 +522,16 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
             regular.push(line);
           }
         }
-        // Cursor-based dedupe. `total` is the number of persisted lines after
-        // this update, so the persisted lines it carries occupy the indices
-        // [total - regular.length, total - 1]. Anything below the cursor was
-        // already applied (the initial snapshot, or the very same broadcast
-        // delivered twice) and must be dropped, otherwise the line renders
-        // twice (issue #709). Content-based dedupe is not usable here: the
-        // same line legitimately repeats (e.g. running the same command twice).
-        // A shrinking `total` means the persisted stream was reset (context
-        // cleared from another tab or the CLI). Drop the stale cursor instead
-        // of silently discarding every line that follows.
-        const cursorRaw = streamCursorRef.current;
-        const cursor = cursorRaw !== null && total >= cursorRaw ? cursorRaw : null;
-        if (cursorRaw !== null && cursor === null) {
+        // Cursor-based dedupe (see applyStreamCursor). The cursor must advance
+        // here, otherwise a catch-up after a hidden-tab resume or reconnect
+        // re-fetches and re-appends everything since the initial load (#1029).
+        const { fresh, nextCursor, reset } = applyStreamCursor(regular, total, streamCursorRef.current);
+        if (reset) {
           // History was reset; the old start index no longer applies.
           historyGenRef.current++;
           setHistoryStart(0);
         }
-        let fresh = regular;
-        if (cursor !== null && regular.length > 0) {
-          const firstIndex = total - regular.length;
-          const skip = Math.min(Math.max(cursor - firstIndex, 0), regular.length);
-          if (skip > 0) fresh = regular.slice(skip);
-        }
+        streamCursorRef.current = nextCursor;
         if (fresh.length > 0) {
           setStreamLines((prev) => [...prev, ...fresh]);
         }
