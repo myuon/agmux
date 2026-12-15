@@ -759,6 +759,14 @@ export function stripSystemReminderTag(result: string): string {
   return rest ? `${inner}\n${rest}` : inner;
 }
 
+// Claude Code adds a text block "[Image: source: <local path>]" next to an image
+// block in some tool_results (e.g. MCP screenshots). Matches only a block that is
+// exactly this note, so the same string quoted inside other text is kept.
+const IMAGE_SOURCE_NOTE_RE = /^\[Image: source: [^\]\n]+\]\s*$/;
+export function isImageSourceNote(text: string | undefined): boolean {
+  return !!text && IMAGE_SOURCE_NOTE_RE.test(text);
+}
+
 // Remove model-facing wrappers and notes from a tool_result before display.
 // Each step only touches a known exact tag or sentence at the start/end.
 function cleanToolResultText(result: string): string {
@@ -1036,8 +1044,13 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
         if (Array.isArray(block.content)) {
           const texts: string[] = [];
           const images: StreamImage[] = [];
-          for (const b of block.content as Array<{ type?: string; text?: string; tool_name?: string; source?: StreamImageSource }>) {
-            if (b.type === "image" && b.source) {
+          const contentBlocks = block.content as Array<{ type?: string; text?: string; tool_name?: string; source?: StreamImageSource }>;
+          const hasImage = contentBlocks.some((b) => b.type === "image" && b.source);
+          for (const b of contentBlocks) {
+            if (hasImage && b.type === "text" && isImageSourceNote(b.text)) {
+              // The image itself is shown separately; drop the CLI's local-path note.
+              continue;
+            } else if (b.type === "image" && b.source) {
               images.push(streamImageFromSource(b.source));
             } else if (b.type === "tool_reference" && b.tool_name) {
               // ToolSearch results: one block per loaded tool, no text.
