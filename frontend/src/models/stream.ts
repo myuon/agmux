@@ -779,8 +779,17 @@ function cleanToolResultText(result: string): string {
     rewriteNonUtf8Note,
     rewriteSubagentReportFileBlocked,
     rewriteListAgentsSelfNote,
+    rewriteNoOutputPlaceholder,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
+}
+
+// When a tool (e.g. Bash) prints nothing, Claude Code puts a model-facing
+// placeholder like "(Bash completed with no output)" in the tool_result.
+// Show a short note instead. Only the whole result is matched.
+const NO_OUTPUT_PLACEHOLDER_RE = /^\s*\([A-Za-z]+ completed with no output\)\s*$/;
+export function rewriteNoOutputPlaceholder(result: string): string {
+  return NO_OUTPUT_PLACEHOLDER_RE.test(result) ? "（出力なし）" : result;
 }
 
 // Claude Code refuses a subagent's Write of a report file with a model-facing
