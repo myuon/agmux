@@ -25,6 +25,7 @@ import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
 import { continuePromptLines } from "./continuePrompt";
 import { fileStateNoteLines } from "./fileStateNote";
+import { bashNoOutputLines } from "./bashNoOutput";
 import { webSearchReminderLines } from "./webSearchReminder";
 import { fetchedWebContentLines } from "./fetchedWebContent";
 import { systemReminderLines } from "./systemReminder";
@@ -272,6 +273,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "File State Note",
     description: "Write/Edit 結果末尾のモデル向け注記（file state is current…）を除いて表示",
     lines: fileStateNoteLines,
+  },
+  {
+    id: "bash-no-output",
+    type: "stream",
+    label: "Bash No Output",
+    description: "出力のない Bash の結果（Bash completed with no output）を「（出力なし）」と表示",
+    lines: bashNoOutputLines,
   },
   {
     id: "stale-read-hint",
