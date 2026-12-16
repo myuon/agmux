@@ -840,10 +840,13 @@ export function stripModifiedOnDiskInstruction(result: string): string {
 
 // The Read tool's size-limit error appends model-facing instructions
 // ("Use offset and limit …", "call Read again with allow_large: true …").
+// With an offset, the error instead says "That count is for the range asked for.
+// With this offset, set limit to N or less, …"; the range note is kept as a short suffix.
 // Show only the first sentence stating the limit was exceeded.
 export function stripReadSizeLimitHint(result: string): string {
-  const m = result.match(/^(\s*(?:Error: )?File content \([\d,]+ tokens\) exceeds maximum allowed tokens \([\d,]+\)\.)\s+Use offset and limit[\s\S]*$/);
-  return m ? m[1].trim() : result;
+  const m = result.match(/^(\s*(?:Error: )?File content \([\d,]+ tokens\) exceeds maximum allowed tokens \([\d,]+\)\.)(\s+That count is for the range asked for\.)?\s+(?:Use offset and limit|With this offset, set limit to [\d,]+ or less)[\s\S]*$/);
+  if (!m) return result;
+  return m[2] ? `${m[1].trim()}（指定した範囲での数）` : m[1].trim();
 }
 
 // WebFetch results can contain a harness note for the model in the middle of the text, on its own line:
