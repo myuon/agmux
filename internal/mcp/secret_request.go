@@ -58,15 +58,19 @@ func (s *Server) handleRequestSecret(args json.RawMessage) (interface{}, *jsonRP
 }
 
 func formatSecretOutcome(name, response string, timedOut bool) string {
+	if msg, ok := cancelMessage(response, secretResponseCancelled); ok && msg != "" {
+		return "[CANCELLED] ユーザーがシークレット " + name + " の登録をキャンセルし、次のメッセージを残しました: " + msg + "\n\nシークレットは登録されていません。登録済みとは想定せず、ユーザーのメッセージに従って対応を決めてください。"
+	}
 	switch {
 	case timedOut:
 		return "[TIMED OUT] ユーザーは時間内にシークレット " + name + " を登録しませんでした。登録済みとは想定しないでください。必要なら再度 request_secret を呼ぶか escalate で相談してください。"
 	case response == secretResponseSaved:
 		return fmt.Sprintf("%s を保存しました（agmux secret exec --env %s -- <cmd> で利用できます）。値はあなたには渡されません。値を表示・出力しようとしないでください。", name, name)
-	case response == secretResponseCancelled:
+	case response == secretResponseCancelled, strings.HasPrefix(response, secretResponseCancelled+":"):
 		return "[CANCELLED] ユーザーがシークレット " + name + " の登録をキャンセルしました。このシークレットが必要な作業は中断し、必要なら escalate でユーザーに今後の方針を確認してください。"
 	default:
-		// The server only resolves secret requests with the constants above.
+		// The server only resolves secret requests with the constants above
+		// (or a cancel with an attached message).
 		return "[UNKNOWN] シークレット " + name + " の登録結果を確認できませんでした。登録済みとは想定しないでください。"
 	}
 }
