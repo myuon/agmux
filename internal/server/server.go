@@ -1263,9 +1263,10 @@ func (s *Server) respondEscalation(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A secret request is only resolved by storing the secret
-	// (resolveSecretRequest) or by cancelling: free text would let the user
-	// type the value into a field that is recorded and sent to the agent.
-	if esc := s.escalations.Get(req.ID); esc != nil && esc.SecretRequest != nil && req.Response != SecretResponseCancelled {
+	// (resolveSecretRequest) or by cancelling (optionally with a message the
+	// user attaches, "secret_cancelled:<message>"). Other free text is refused
+	// so the value is not typed into the generic answer field by mistake.
+	if esc := s.escalations.Get(req.ID); esc != nil && esc.SecretRequest != nil && !isSecretCancelResponse(req.Response) {
 		writeError(w, http.StatusBadRequest, "secret requests can only be cancelled here")
 		return
 	}

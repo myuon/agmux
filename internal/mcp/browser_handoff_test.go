@@ -14,6 +14,7 @@ func TestRequestBrowserHandoffOutcomes(t *testing.T) {
 	}{
 		{"completed", `{"response":"handoff_completed","timed_out":false}`, "[COMPLETED]", "TIMED OUT"},
 		{"cancelled", `{"response":"handoff_cancelled","timed_out":false}`, "[CANCELLED]", "[COMPLETED]"},
+		{"cancelled with message", `{"response":"handoff_cancelled:このアカウントでいい？","timed_out":false}`, "[CANCELLED] ユーザーが引き継ぎをキャンセルし、次のメッセージを残しました: このアカウントでいい？", "[RESPONDED]"},
 		{"timeout", `{"response":"auto","timed_out":true}`, "[TIMED OUT]", "[COMPLETED]"},
 	}
 	for _, c := range cases {

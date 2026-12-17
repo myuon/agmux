@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -12,6 +13,13 @@ const (
 	SecretResponseSaved     = "secret_saved"
 	SecretResponseCancelled = "secret_cancelled"
 )
+
+// isSecretCancelResponse reports whether response cancels a secret request:
+// either the plain constant or "secret_cancelled:<message>", where the message
+// is something the user chose to tell the agent.
+func isSecretCancelResponse(response string) bool {
+	return response == SecretResponseCancelled || strings.HasPrefix(response, SecretResponseCancelled+":")
+}
 
 // secretRequestResolveBody is the body of POST
 // /api/sessions/{id}/escalate/secret. It is secretRequest plus the escalation
