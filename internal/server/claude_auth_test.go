@@ -228,3 +228,29 @@ func TestClaudeAuthDismissAndCancel(t *testing.T) {
 		t.Error("cancel keeps the login-required state")
 	}
 }
+
+// A login done outside agmux (terminal) lifts the login-required state on the
+// next recheck; a still-invalid login keeps it.
+func TestClaudeAuthRecheckClearsAfterExternalLogin(t *testing.T) {
+	s, _, mon, _ := newClaudeAuthTestServer(t)
+	if err := experimental.Set(claudeauth.FeatureName, true); err != nil {
+		t.Fatal(err)
+	}
+	s.ReportClaudeLoginRequired("s1", "login reached its time limit")
+
+	s.recheckClaudeLogin(context.Background(), func(context.Context) (bool, error) { return false, nil })
+	if !mon.Required() {
+		t.Fatal("must stay required while the CLI is still logged out")
+	}
+	s.recheckClaudeLogin(context.Background(), func(context.Context) (bool, error) { return false, errors.New("boom") })
+	if !mon.Required() {
+		t.Fatal("must stay required when the check fails")
+	}
+	s.recheckClaudeLogin(context.Background(), func(context.Context) (bool, error) { return true, nil })
+	if mon.Required() {
+		t.Fatal("must be cleared once the CLI is logged in again")
+	}
+	if !mon.IsStopped("s1") {
+		t.Error("stopped sessions stay listed for resume")
+	}
+}

@@ -30,8 +30,41 @@ type claudeAuth struct {
 // given claude command, and returns the monitor so the session manager and
 // the automation scheduler can be wired to it.
 func (s *Server) InitClaudeAuth(claudeCommand string) *claudeauth.Monitor {
-	return s.initClaudeAuth(claudeauth.CLIStarter(claudeCommand), claudeauth.CLIStatusChecker(claudeCommand),
+	check := claudeauth.CLIStatusChecker(claudeCommand)
+	mon := s.initClaudeAuth(claudeauth.CLIStarter(claudeCommand), check,
 		claudeauth.CLISetupTokenStarter(claudeCommand))
+	go s.watchClaudeLogin(context.Background(), check, time.Minute)
+	return mon
+}
+
+// watchClaudeLogin clears the login-required state once the CLI reports a
+// valid login again, so a login done outside agmux (e.g. `claude auth login`
+// in a terminal) also lifts the banner and resumes automations.
+func (s *Server) watchClaudeLogin(ctx context.Context, check claudeauth.StatusChecker, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		s.recheckClaudeLogin(ctx, check)
+	}
+}
+
+func (s *Server) recheckClaudeLogin(ctx context.Context, check claudeauth.StatusChecker) {
+	if s.claudeAuth == nil || !s.claudeAuth.monitor.Required() {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	ok, err := check(cctx)
+	if err != nil || !ok {
+		return
+	}
+	s.logger.Info("claude login restored outside agmux")
+	s.claudeAuth.monitor.Clear()
 }
 
 func (s *Server) initClaudeAuth(start claudeauth.Starter, check claudeauth.StatusChecker, tokenStart claudeauth.Starter) *claudeauth.Monitor {
