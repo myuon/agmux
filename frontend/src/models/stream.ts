@@ -747,6 +747,21 @@ export function stripFetchedWebContentTag(result: string): string {
   return binary ? `${head}\n\n（バイナリ本体（${binary}）はローカルファイルに保存済み）` : head;
 }
 
+// When WebFetch gets a binary response (e.g. a PDF) the result is the model's
+// answer followed by a note with the absolute local path of the saved file:
+//   <answer>
+//
+//   [Binary content (application/pdf, 672.6KB) also saved to /Users/.../tool-results/webfetch-....pdf]
+// Replace only that trailing note with a short one without the path.
+const WEBFETCH_BINARY_SAVED_RE = /\s*\[Binary content \(([^)\n]*)\) also saved to \/[^\]\n]*\]\s*$/;
+export function rewriteWebFetchBinarySavedNote(result: string): string {
+  const m = result.match(WEBFETCH_BINARY_SAVED_RE);
+  if (!m || m.index === undefined) return result;
+  const note = `（バイナリ本体（${m[1]}）はローカルファイルに保存済み）`;
+  const head = result.slice(0, m.index);
+  return head ? `${head}\n\n${note}` : note;
+}
+
 // Claude Code prepends notes wrapped in <system-reminder>…</system-reminder> to
 // some tool results (e.g. Read: "Warning: the file exists but the contents are
 // empty." or "This memory is N days old…" followed by the file body).
@@ -770,6 +785,7 @@ function cleanToolResultText(result: string): string {
     stripStaleReadHint,
     rewriteWebFetchNote,
     rewriteWebFetchNotice,
+    rewriteWebFetchBinarySavedNote,
     stripModifiedOnDiskInstruction,
     stripBlockedSleepHint,
     stripWorktreeIsolationHint,
