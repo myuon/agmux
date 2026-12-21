@@ -720,9 +720,11 @@ export function stripFileStateNote(result: string): string {
 // When a tool is called with aliased parameter names (e.g. Write with `path` / `file_text`),
 // Claude Code appends a model-facing note to the result:
 // "\n\nNote: Write's parameters are named `file_path` and `content`. `path` was read as `file_path`."
+// When both the alias and the real name are given, the sentence is "`path` repeated `file_path` and was ignored.";
+// an unsupported extra one gives "`description` was ignored."
 // Drop only that exact trailing note.
 const PARAM_ALIAS_NOTE_RE =
-  /\s*Note: [A-Za-z]+'s parameters are named `\w+`(?:, `\w+`)*,? and `\w+`\.(?: `\w+` was read as `\w+`\.)+\s*$/;
+  /\s*Note: [A-Za-z]+'s parameters are named `\w+`(?:, `\w+`)*,? and `\w+`\.(?: `\w+` (?:was read as `\w+`|(?:repeated `\w+` and )?was ignored)\.)+\s*$/;
 export function stripParamAliasNote(result: string): string {
   return result.replace(PARAM_ALIAS_NOTE_RE, "");
 }

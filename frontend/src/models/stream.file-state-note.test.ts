@@ -48,6 +48,15 @@ describe("stripParamAliasNote", () => {
     ).toBe("File created successfully at: /tmp/a.md");
   });
 
+  it("removes the note for an ignored duplicate parameter", () => {
+    const note = "Note: Write's parameters are named `file_path` and `content`. `path` repeated `file_path` and was ignored.";
+    expect(stripParamAliasNote(`File created successfully at: /tmp/a.py\n\n${note}`)).toBe("File created successfully at: /tmp/a.py");
+    expect(stripParamAliasNote(`ok\n\n${note} \`file_text\` was read as \`content\`.`)).toBe("ok");
+    expect(
+      stripParamAliasNote("ok\n\nNote: Write's parameters are named `file_path` and `content`. `description` was ignored."),
+    ).toBe("ok");
+  });
+
   it("leaves other text unchanged", () => {
     expect(stripParamAliasNote("Note: something else.")).toBe("Note: something else.");
   });

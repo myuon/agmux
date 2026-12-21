@@ -32,4 +32,32 @@ export const writeAliasLines = [
       ],
     },
   },
+  {
+    type: "assistant",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "tool_use",
+          id: "toolu_write_alias_2",
+          name: "Write",
+          input: { file_path: "/tmp/azero.py", path: "/tmp/azero.py", content: "print(1)\n" },
+        },
+      ],
+    },
+  },
+  {
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_write_alias_2",
+          content:
+            "File created successfully at: /tmp/azero.py (file state is current in your context — no need to Read it back)\n\nNote: Write's parameters are named `file_path` and `content`. `path` repeated `file_path` and was ignored.",
+        },
+      ],
+    },
+  },
 ];
