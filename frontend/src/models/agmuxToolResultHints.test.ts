@@ -79,6 +79,28 @@ describe("stripUserRequestOutcomeHints", () => {
     expect(stripUserRequestOutcomeHints(real)).toBe(want);
   });
 
+  it.each([
+    [
+      "[CANCELLED] ユーザーがログインをキャンセルし、次のメッセージを残しました: 今は不要。後でやる\n\nログインは完了していません。ユーザーのメッセージに従って対応を決めてください（判断に迷う場合は escalate でユーザーに確認してください）。",
+      "[CANCELLED] ユーザーがログインをキャンセルし、次のメッセージを残しました: 今は不要。後でやる",
+    ],
+    [
+      "[CANCELLED] ユーザーが引き継ぎをキャンセルし、次のメッセージを残しました: 1行目\n\n2行目\n\nユーザーに任せた操作は完了していません。ユーザーのメッセージに従って対応を決めてください。作業を続ける場合は、同じタブで snapshot を取り直して状態を確認してから操作してください。",
+      "[CANCELLED] ユーザーが引き継ぎをキャンセルし、次のメッセージを残しました: 1行目\n\n2行目",
+    ],
+    [
+      "[CANCELLED] ユーザーがシークレット X_KEY の登録をキャンセルし、次のメッセージを残しました: 別のキーを使って\n\nシークレットは登録されていません。登録済みとは想定せず、ユーザーのメッセージに従って対応を決めてください。",
+      "[CANCELLED] ユーザーがシークレット X_KEY の登録をキャンセルし、次のメッセージを残しました: 別のキーを使って",
+    ],
+  ])("keeps the user's message of a cancel with a message: %s", (real, want) => {
+    expect(stripUserRequestOutcomeHints(real)).toBe(want);
+  });
+
+  it("does not cut a cancel message without the known instructions", () => {
+    const real = "[CANCELLED] ユーザーがログインをキャンセルし、次のメッセージを残しました: 今は不要。後でやる";
+    expect(stripUserRequestOutcomeHints(real)).toBe(real);
+  });
+
   it("leaves the user's free-form response and other text unchanged", () => {
     const responded = "[RESPONDED] ユーザーから次の応答がありました（ログイン完了とは限りません）: 後でやる。今は止めて";
     expect(stripUserRequestOutcomeHints(responded)).toBe(responded);

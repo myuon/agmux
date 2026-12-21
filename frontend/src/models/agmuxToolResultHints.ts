@@ -37,7 +37,24 @@ export function stripBrowserTabHints(result: string): string {
 const OUTCOME_RE = /^(\[(?:COMPLETED|CANCELLED|TIMED OUT)\] ユーザー[^。\n]*。)[^\n]+$/;
 // request_secret success: keep "<NAME> を保存しました（… で利用できます）。".
 const SECRET_SAVED_RE = /^(\S+ を保存しました（agmux secret exec [^）\n]*）。)値はあなたには渡されません。[^\n]*$/;
+// A cancel with a message: "[CANCELLED] …次のメッセージを残しました: <msg>\n\n<instructions>".
+// The message may span several lines (and contain blank lines), so only the
+// known trailing instruction paragraph is removed and the message is kept.
+const CANCEL_WITH_MESSAGE_RE = /^\[CANCELLED\] ユーザーが[^\n]*次のメッセージを残しました: /;
+const CANCEL_WITH_MESSAGE_TAILS = [
+  "\n\nログインは完了していません。ユーザーのメッセージに従って対応を決めてください（判断に迷う場合は escalate でユーザーに確認してください）。",
+  "\n\nユーザーに任せた操作は完了していません。ユーザーのメッセージに従って対応を決めてください。作業を続ける場合は、同じタブで snapshot を取り直して状態を確認してから操作してください。",
+  "\n\nシークレットは登録されていません。登録済みとは想定せず、ユーザーのメッセージに従って対応を決めてください。",
+];
+function stripCancelWithMessageHint(result: string): string {
+  if (!CANCEL_WITH_MESSAGE_RE.test(result)) return result;
+  const tail = CANCEL_WITH_MESSAGE_TAILS.find((t) => result.endsWith(t));
+  return tail ? result.slice(0, -tail.length) : result;
+}
+
 export function stripUserRequestOutcomeHints(result: string): string {
+  // The user's message must never go through OUTCOME_RE, which would cut it at its first "。".
+  if (CANCEL_WITH_MESSAGE_RE.test(result)) return stripCancelWithMessageHint(result);
   return result.replace(OUTCOME_RE, "$1").replace(SECRET_SAVED_RE, "$1");
 }
 
