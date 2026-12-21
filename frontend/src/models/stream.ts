@@ -688,6 +688,15 @@ export function rewriteWebFetchNote(result: string): string {
   return body ? `${body}\n\n${note}` : note;
 }
 
+// Claude Code prepends a note naming the page a WebFetch answer came from:
+// "[WebFetch note: this answer is from <url>]\n\n<answer>"
+// Keep the URL (it can differ from the requested one) in a short form. The URL itself may
+// contain "]" (e.g. "?type[]=1"), so match up to the last "]" on the first line.
+const WEB_FETCH_SOURCE_NOTE_RE = /^\[WebFetch note: this answer is from (https?:\/\/\S+)\](?=\n|$)/;
+export function rewriteWebFetchSourceNote(result: string): string {
+  return result.replace(WEB_FETCH_SOURCE_NOTE_RE, (_, url: string) => `（取得元: ${url}）`);
+}
+
 // Claude Code appends a model-facing note to Read results of non-UTF-8 files:
 // "[This file is not valid UTF-8: it uses a legacy encoding ... Edit and Write will refuse it: ... convert it to UTF-8.]"
 // Keep the fact (it explains U+FFFD in the body) but drop the instructions.
@@ -768,6 +777,7 @@ function cleanToolResultText(result: string): string {
     stripWebSearchReminder,
     stripFileStateNote,
     stripStaleReadHint,
+    rewriteWebFetchSourceNote,
     rewriteWebFetchNote,
     rewriteWebFetchNotice,
     stripModifiedOnDiskInstruction,
