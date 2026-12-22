@@ -4,6 +4,7 @@ import {
   stripArtifactResultHints,
   stripBrowserTabHints,
   stripLoopTaskNextHint,
+  stripSearchSessionsHint,
   stripUserRequestOutcomeHints,
 } from "./agmuxToolResultHints";
 
@@ -142,5 +143,21 @@ describe("agmux MCP tool_result", () => {
     ] as unknown as StreamEntry[]);
     const item = groups.flatMap((g) => g.items).find((i) => i.kind === "tool_call");
     expect(item).toMatchObject({ kind: "tool_call", result: "X を保存しました（agmux secret exec --env X -- <cmd> で利用できます）。" });
+  });
+});
+
+describe("stripSearchSessionsHint", () => {
+  const list = "「foo」の検索結果 1 件（新しい順）:\n\n- [user] s (session_id: abc, /p, 2026-12-22)\n  foo bar\n";
+  const hint = "\nセッションの詳細は `agmux session history <session_id>` で読めます。";
+  const indexing = "\n（注: 索引を作成中のため、結果が不完全な可能性があります）";
+  it("drops the trailing history hint", () => {
+    expect(stripSearchSessionsHint(list + hint)).toBe(list.trimEnd());
+  });
+  it("keeps the indexing note", () => {
+    expect(stripSearchSessionsHint(list + hint + indexing)).toBe(list.trimEnd() + indexing);
+  });
+  it("leaves the no-result message and other text alone", () => {
+    expect(stripSearchSessionsHint("「foo」に一致するメッセージはありませんでした。")).toBe("「foo」に一致するメッセージはありませんでした。");
+    expect(stripSearchSessionsHint("quoted" + hint)).toBe("quoted" + hint);
   });
 });

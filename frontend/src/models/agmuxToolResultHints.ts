@@ -65,6 +65,21 @@ export function stripLoopTaskNextHint(result: string): string {
   return result.slice(0, -LOOP_TASK_DONE_REMINDER.length);
 }
 
+// search_sessions: drop the sentence telling the agent how to read a session.
+// It follows the result list and may be followed by the "索引を作成中" note.
+const SEARCH_RESULT_HEAD_RE = /^「[\s\S]*」の検索結果 \d+ 件（新しい順）:\n/;
+const SEARCH_HISTORY_HINT = "\nセッションの詳細は `agmux session history <session_id>` で読めます。";
+const SEARCH_INDEXING_NOTE = "\n（注: 索引を作成中のため、結果が不完全な可能性があります）";
+export function stripSearchSessionsHint(result: string): string {
+  if (!SEARCH_RESULT_HEAD_RE.test(result)) return result;
+  for (const tail of [SEARCH_HISTORY_HINT, SEARCH_HISTORY_HINT + SEARCH_INDEXING_NOTE]) {
+    if (result.endsWith(tail)) {
+      return result.slice(0, -tail.length).replace(/\n+$/, "") + tail.slice(SEARCH_HISTORY_HINT.length);
+    }
+  }
+  return result;
+}
+
 export function stripAgmuxToolResultHints(result: string): string {
-  return stripLoopTaskNextHint(stripUserRequestOutcomeHints(stripBrowserTabHints(stripArtifactResultHints(result))));
+  return stripSearchSessionsHint(stripLoopTaskNextHint(stripUserRequestOutcomeHints(stripBrowserTabHints(stripArtifactResultHints(result)))));
 }
