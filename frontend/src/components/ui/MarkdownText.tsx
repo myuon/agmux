@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { FileText } from "lucide-react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkBrTag } from "../../lib/remarkBrTag";
 import { api } from "../../api/client";
 import { parseArtifactUrl } from "../../lib/artifact";
 
@@ -43,7 +44,7 @@ export function MarkdownText({ text }: { text: string }) {
   return (
     <div className="prose prose-xs max-w-none prose-pre:bg-gray-100 prose-pre:text-gray-800 prose-code:text-pink-600">
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkBrTag]}
         components={{
           a({ href, children }) {
             const id = parseArtifactUrl(href);
