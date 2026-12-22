@@ -775,6 +775,7 @@ function cleanToolResultText(result: string): string {
     stripWorktreeIsolationHint,
     rewriteToolRejectedMessage,
     stripReadSizeLimitHint,
+    rewriteOversizedResultNote,
     rewriteWebFetchSplitNote,
     rewriteNonUtf8Note,
     rewriteSubagentReportFileBlocked,
@@ -844,6 +845,18 @@ export function stripModifiedOnDiskInstruction(result: string): string {
 export function stripReadSizeLimitHint(result: string): string {
   const m = result.match(/^(\s*(?:Error: )?File content \([\d,]+ tokens\) exceeds maximum allowed tokens \([\d,]+\)\.)\s+Use offset and limit[\s\S]*$/);
   return m ? m[1].trim() : result;
+}
+
+// When a tool result (e.g. an MCP tool) is too large, Claude Code replaces it with
+// "Error: result (N characters) exceeds maximum allowed tokens. Output has been saved to <path>."
+// followed by a "Format: ..." line, a "Use jq ..." line and a model-facing
+// "REQUIREMENTS FOR SUMMARIZATION/ANALYSIS/REVIEW:" list. Keep the size and the path,
+// drop the instructions. Only the exact known wording (whole text) is rewritten.
+const OVERSIZED_RESULT_NOTE_RE =
+  /^\s*Error: result \(([\d,]+) characters\) exceeds maximum allowed tokens\. Output has been saved to (\S+?)\.\n(?:Format: [^\n]*\n)?(?:Use jq [^\n]*\n)?REQUIREMENTS FOR SUMMARIZATION\/ANALYSIS\/REVIEW:\n- You MUST read the content from the file at [\s\S]*$/;
+export function rewriteOversizedResultNote(result: string): string {
+  const m = result.match(OVERSIZED_RESULT_NOTE_RE);
+  return m ? `結果が大きすぎるため（${m[1]} 文字）、ファイルに保存されました\n${m[2]}` : result;
 }
 
 // WebFetch results can contain a harness note for the model in the middle of the text, on its own line:
