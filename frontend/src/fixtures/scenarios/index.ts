@@ -8,6 +8,7 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { fileToolErrorLines } from "./fileToolError";
 import { toolRejectedLines } from "./toolRejected";
 import { worktreeIsolationLines } from "./worktreeIsolation";
 import { nonUtf8ReadLines } from "./nonUtf8Read";
@@ -230,6 +231,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Tool Use Error",
     description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示）",
     lines: toolUseErrorLines,
+  },
+  {
+    id: "file-tool-error",
+    type: "stream",
+    label: "File Tool Error",
+    description: "Edit / Read のエラー結果（モデル向けの指示を除いて表示）",
+    lines: fileToolErrorLines,
   },
   {
     id: "tool-rejected",
