@@ -5,6 +5,9 @@
 const LAUNCH_RE = /^Command running in background with ID: ([\w-]+)\. Output is being written to: (\S+?)\.?(?:\s|$)/;
 const MOVED_RE =
   /^Command did not complete within its (\d+)s timeout and was moved to the background \(ID: ([\w-]+)\)\. Output is being written to: (\S+?)\.?(?:\s|$)/m;
+// Newer wording when the command hits the foreground maximum (600s).
+const MOVED_MAX_RE =
+  /^Command was moved to the background \(ID: ([\w-]+)\) after running for (\d+)s, the maximum for a foreground command\. Output is being written to: (\S+?)\.?(?:\s|$)/m;
 const BOILERPLATE_TAIL_RE = /^[^\n]*(?:\nSession cwd remains [^\n]*)?$/;
 const CWD_RE = /\nSession cwd remains (.+?); directory changes made by the backgrounded command do not apply to subsequent commands\.\s*$/;
 const TERMINATED_ON_FINAL = "it is terminated when you give your final response";
@@ -24,7 +27,8 @@ export function summarizeBashBackgroundResult(
   const trimmed = result.trim();
   const launch = trimmed.match(LAUNCH_RE);
   const moved = launch ? null : trimmed.match(MOVED_RE);
-  const m = launch ?? moved;
+  const movedMax = launch || moved ? null : trimmed.match(MOVED_MAX_RE);
+  const m = launch ?? moved ?? movedMax;
   if (!m) return null;
   const output = trimmed.slice(0, m.index).trimEnd();
   const text = trimmed.slice(m.index);
@@ -36,7 +40,9 @@ export function summarizeBashBackgroundResult(
   lines.push(
     launch
       ? "バックグラウンドで実行中"
-      : `${moved![1]}秒でタイムアウトしたため、バックグラウンドに移しました`,
+      : moved
+        ? `${moved[1]}秒でタイムアウトしたため、バックグラウンドに移しました`
+        : `フォアグラウンドの上限（${movedMax![2]}秒）に達したため、バックグラウンドに移しました`,
   );
   if (text.includes(TERMINATED_ON_FINAL)) {
     lines.push("最終応答までに終わらなければ打ち切られます");
