@@ -775,6 +775,7 @@ function cleanToolResultText(result: string): string {
     stripWorktreeIsolationHint,
     rewriteToolRejectedMessage,
     stripReadSizeLimitHint,
+    stripImageResizeHint,
     rewriteWebFetchSplitNote,
     rewriteNonUtf8Note,
     rewriteSubagentReportFileBlocked,
@@ -843,6 +844,16 @@ export function stripModifiedOnDiskInstruction(result: string): string {
 // Show only the first sentence stating the limit was exceeded.
 export function stripReadSizeLimitHint(result: string): string {
   const m = result.match(/^(\s*(?:Error: )?File content \([\d,]+ tokens\) exceeds maximum allowed tokens \([\d,]+\)\.)\s+Use offset and limit[\s\S]*$/);
+  return m ? m[1].trim() : result;
+}
+
+// The Read tool's image-resize error appends model-facing instructions
+// ("If it is still being written, read it again later. If not, get a new copy.").
+// Keep the reason, drop the instructions. Only the exact known wording is rewritten.
+export function stripImageResizeHint(result: string): string {
+  const m = result.match(
+    /^(\s*(?:Error: )?Unable to resize image — [^\n]*?\.)\s+If it is still being written, read it again later\. If not, get a new copy\.\s*$/,
+  );
   return m ? m[1].trim() : result;
 }
 
