@@ -699,6 +699,17 @@ export function rewriteNonUtf8Note(result: string): string {
   return body ? `${body}\n\n${note}` : note;
 }
 
+// Claude Code appends "Shell cwd was reset to <path>" to Bash results when the
+// command changed directory outside the project. Keep the path but show it as
+// a short note. Only the exact trailing line is rewritten.
+export function rewriteShellCwdResetNote(result: string): string {
+  const m = result.match(/(^|\n)Shell cwd was reset to ([^\n]+?)\s*$/);
+  if (!m || m.index === undefined) return result;
+  const body = result.slice(0, m.index);
+  const note = `（作業ディレクトリを ${m[2]} に戻しました）`;
+  return body ? `${body}\n${note}` : note;
+}
+
 // Claude Code appends a model-facing hint to Bash results when the command
 // changed files the model had read before, e.g.
 // "[This command modified 1 file you've previously read: a.ts. Call Read before editing.]".
@@ -768,6 +779,7 @@ function cleanToolResultText(result: string): string {
     stripWebSearchReminder,
     stripFileStateNote,
     stripStaleReadHint,
+    rewriteShellCwdResetNote,
     rewriteWebFetchNote,
     rewriteWebFetchNotice,
     stripModifiedOnDiskInstruction,
