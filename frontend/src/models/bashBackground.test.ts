@@ -44,6 +44,14 @@ describe("summarizeBashBackgroundResult", () => {
     });
   });
 
+  it("replaces the leading earlier-output-omitted note", () => {
+    const r = `[… earlier output omitted; full output: ${path}]\n25:- line a\n35:- line b\nCommand did not complete within its 120s timeout and was moved to the background (ID: bx21ebvm5). Output is being written to: ${path}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. To check interim output, use Read on that file path.\nSession cwd remains /Users/me/proj; directory changes made by the backgrounded command do not apply to subsequent commands.`;
+    expect(summarizeBashBackgroundResult(r)).toEqual({
+      output: "…（それより前の出力は省略されています）\n25:- line a\n35:- line b",
+      summary: `120秒でタイムアウトしたため、バックグラウンドに移しました\n完了すると通知されます（30分を超えると停止されます）\ncwd: /Users/me/proj（コマンド内のディレクトリ移動は以降に引き継がれません）`,
+    });
+  });
+
   it("returns null for other text", () => {
     expect(summarizeBashBackgroundResult("hello\nworld")).toBeNull();
     expect(summarizeBashBackgroundResult("echo Command running in background with ID: x.")).toBeNull();

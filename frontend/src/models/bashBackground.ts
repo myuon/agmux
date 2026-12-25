@@ -7,6 +7,10 @@ const MOVED_RE =
   /^Command did not complete within its (\d+)s timeout and was moved to the background \(ID: ([\w-]+)\)\. Output is being written to: (\S+?)\.?(?:\s|$)/m;
 const BOILERPLATE_TAIL_RE = /^[^\n]*(?:\nSession cwd remains [^\n]*)?$/;
 const CWD_RE = /\nSession cwd remains (.+?); directory changes made by the backgrounded command do not apply to subsequent commands\.\s*$/;
+// When the output read before the move is long, the CLI keeps only its tail and
+// prefixes this note with the local path of the full output file.
+const OMITTED_NOTE_RE = /^\[… earlier output omitted; full output: [^\]\n]+\]\n?/;
+const OMITTED_NOTE_LABEL = "…（それより前の出力は省略されています）";
 const TERMINATED_ON_FINAL = "it is terminated when you give your final response";
 const AUTO_STOP_RE = /If it is still running after (\d+)m in the background, it will be stopped/;
 
@@ -15,7 +19,8 @@ const AUTO_STOP_RE = /If it is still running after (\d+)m in the background, it 
  * command runs in the background (run_in_background) or is moved there on
  * timeout. The task ID and output file are left out because the background
  * task section of the tool call already shows them. Output printed before the
- * boilerplate is kept as `output`. Returns null for any other text so it is
+ * boilerplate is kept as `output`; the CLI's leading "earlier output omitted"
+ * note (with the local output path) is replaced by a short label. Returns null for any other text so it is
  * shown as-is.
  */
 export function summarizeBashBackgroundResult(
@@ -26,7 +31,12 @@ export function summarizeBashBackgroundResult(
   const moved = launch ? null : trimmed.match(MOVED_RE);
   const m = launch ?? moved;
   if (!m) return null;
-  const output = trimmed.slice(0, m.index).trimEnd();
+  let output = trimmed.slice(0, m.index).trimEnd();
+  const omitted = output.match(OMITTED_NOTE_RE);
+  if (omitted) {
+    const rest = output.slice(omitted[0].length).trimEnd();
+    output = rest ? `${OMITTED_NOTE_LABEL}\n${rest}` : OMITTED_NOTE_LABEL;
+  }
   const text = trimmed.slice(m.index);
   // Only the boilerplate line (and the optional cwd note) may follow the match;
   // otherwise the sentence is part of the command's own output.
