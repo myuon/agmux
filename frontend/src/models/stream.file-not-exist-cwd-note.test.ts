@@ -14,9 +14,20 @@ describe("stripFileNotExistCwdNote", () => {
     expect(stripFileNotExistCwdNote(`Error: ${REAL}`)).toBe("Error: File does not exist.");
   });
 
+  it("keeps the Did you mean suggestion", () => {
+    expect(
+      stripFileNotExistCwdNote(
+        "File does not exist. Note: your current working directory is /Users/me/scratch-tetris. Did you mean /tmp/e.png?",
+      ),
+    ).toBe("File does not exist. Did you mean /tmp/e.png?");
+    expect(stripFileNotExistCwdNote(`Error: ${REAL} Did you mean /Users/me/repo/a.ts?`)).toBe(
+      "Error: File does not exist. Did you mean /Users/me/repo/a.ts?",
+    );
+  });
+
   it("leaves other text unchanged", () => {
     expect(stripFileNotExistCwdNote("File does not exist.")).toBe("File does not exist.");
-    const extra = `${REAL} Did you mean /Users/me/repo/a.ts?`;
+    const extra = `${REAL} Something else.`;
     expect(stripFileNotExistCwdNote(extra)).toBe(extra);
     const inBody = `line1\n${REAL}`;
     expect(stripFileNotExistCwdNote(inBody)).toBe(inBody);

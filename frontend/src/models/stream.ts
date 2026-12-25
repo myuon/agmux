@@ -849,10 +849,14 @@ export function stripReadSizeLimitHint(result: string): string {
 
 // The Read tool's "file not found" error appends a model-facing note with the current
 // working directory: "File does not exist. Note: your current working directory is <path>."
-// Keep the fact and drop the note. Only the exact whole message is rewritten.
+// It may be followed by a suggestion: "... is <path>. Did you mean <path>?"
+// Keep the fact (and the suggestion) and drop the note. Only the exact whole message is rewritten.
 export function stripFileNotExistCwdNote(result: string): string {
-  const m = result.match(/^\s*((?:Error: )?File does not exist\.) Note: your current working directory is [^\n]+?\.\s*$/);
-  return m ? m[1] : result;
+  const m = result.match(
+    /^\s*((?:Error: )?File does not exist\.) Note: your current working directory is (?:(?!\. )[^\n])+\.(?: (Did you mean [^\n]+\?))?\s*$/,
+  );
+  if (!m) return result;
+  return m[2] ? `${m[1]} ${m[2]}` : m[1];
 }
 
 // WebFetch results can contain a harness note for the model in the middle of the text, on its own line:
