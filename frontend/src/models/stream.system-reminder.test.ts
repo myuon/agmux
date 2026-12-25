@@ -16,6 +16,14 @@ describe("stripSystemReminderTag", () => {
     expect(stripSystemReminderTag(memoryNote)).toBe("This memory is 74 days old. Verify against current code.\n1\t---\n2\tname: example");
   });
 
+  it("replaces the memory age caveat with a short label and keeps the body", () => {
+    const full =
+      "<system-reminder>This memory is 12 days old. Memories are point-in-time observations, not live state — claims about code behavior or file:line citations may be outdated. Verify against current code before asserting as fact.</system-reminder>\n1\t---\n2\tname: example\n";
+    expect(stripSystemReminderTag(full)).toBe("（12日前のメモ）\n1\t---\n2\tname: example");
+    const oneDay = full.replace("12 days", "1 day");
+    expect(stripSystemReminderTag(oneDay)).toBe("（1日前のメモ）\n1\t---\n2\tname: example");
+  });
+
   it("leaves text without a leading tag unchanged", () => {
     expect(stripSystemReminderTag("ok")).toBe("ok");
     expect(stripSystemReminderTag("prefix <system-reminder>x</system-reminder>")).toBe("prefix <system-reminder>x</system-reminder>");
