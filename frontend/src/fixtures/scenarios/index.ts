@@ -200,7 +200,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "persisted-output",
     type: "stream",
     label: "Persisted Output",
-    description: "<persisted-output> で包まれた大きなツール出力（タグを除いて表示）",
+    description: "<persisted-output> で包まれた大きなツール出力（タグを除いて表示、古いメモの注記は「（N日前のメモ）」に置き換え）",
     lines: persistedOutputLines,
   },
   {
@@ -228,7 +228,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "tool-use-error",
     type: "stream",
     label: "Tool Use Error",
-    description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示）",
+    description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示、古いメモの注記は「（N日前のメモ）」に置き換え）",
     lines: toolUseErrorLines,
   },
   {
@@ -242,7 +242,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "system-reminder",
     type: "stream",
     label: "System Reminder",
-    description: "<system-reminder> の注記付きツール結果とシステム挿入メッセージ（タグを除いて表示）",
+    description: "<system-reminder> の注記付きツール結果とシステム挿入メッセージ（タグを除いて表示、古いメモの注記は「（N日前のメモ）」に置き換え）",
     lines: systemReminderLines,
   },
   {
