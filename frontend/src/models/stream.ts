@@ -1,6 +1,7 @@
 // --- Stream mode types and helpers ---
 
 import { stripBlockedSleepHint } from "./blockedSleepHint";
+import { stripMediaRemovedHint } from "./mediaRemovedHint";
 import { rewriteToolRejectedMessage } from "./toolRejectedMessage";
 import { stripWorktreeIsolationHint } from "./worktreeIsolationHint";
 
@@ -1211,7 +1212,8 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
     if (entry.type === "result") {
       const raw = entry as unknown as Record<string, unknown>;
       const isError = (raw.is_error as boolean) === true;
-      const resultText = typeof raw.result === "string" ? raw.result : "";
+      // Strip the same way as the echoed assistant text so the echo still matches below.
+      const resultText = typeof raw.result === "string" ? stripMediaRemovedHint(raw.result) : "";
       // resume 時の stale な task-notification 起点で出る、何も実行していない空 result は表示しない
       if (!isError && raw.num_turns === 0 && resultText.trim() === "") {
         continue;
@@ -1298,7 +1300,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
             items.push({ kind: "thinking", text: b.thinking });
           }
         } else if (b.type === "text" && b.text) {
-          items.push({ kind: "text", text: b.text });
+          items.push({ kind: "text", text: stripMediaRemovedHint(b.text) });
         } else if (b.type === "tool_use") {
           // Detect plan mode transitions
           if (b.name === "EnterPlanMode") {

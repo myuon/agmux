@@ -23,6 +23,7 @@ import { taskStopLines } from "./taskStop";
 import { writeAliasLines } from "./writeAlias";
 import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
+import { mediaRemovedApiErrorLines } from "./mediaRemovedApiError";
 import { continuePromptLines } from "./continuePrompt";
 import { fileStateNoteLines } from "./fileStateNote";
 import { webSearchReminderLines } from "./webSearchReminder";
@@ -279,6 +280,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Stale Read Hint",
     description: "Bash 結果末尾の「This command modified N file(s) you've previously read」注記（表示しない）",
     lines: staleReadHintLines,
+  },
+  {
+    id: "media-removed-api-error",
+    type: "stream",
+    label: "Media Removed API Error",
+    description: "画像を処理できず取り除いた API Error（末尾のモデル向け指示を除いて表示）",
+    lines: mediaRemovedApiErrorLines,
   },
   {
     id: "web-fetch-note",
