@@ -263,7 +263,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "web-search-reminder",
     type: "stream",
     label: "WebSearch Reminder",
-    description: "末尾に REMINDER 文が付いた WebSearch 結果（REMINDER 文を除いて表示）",
+    description: "末尾に REMINDER 文が付いた WebSearch 結果（REMINDER 文を除き、Links の JSON をタイトルと URL の一覧で表示）",
     lines: webSearchReminderLines,
   },
   {

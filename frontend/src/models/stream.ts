@@ -726,6 +726,32 @@ export function stripWebSearchReminder(result: string): string {
   return trimmed.slice(0, -WEB_SEARCH_REMINDER.length).trimEnd();
 }
 
+// WebSearch results carry the sources as a raw JSON line:
+//   Links: [{"title":"…","url":"…"}, …]
+// Show them as a readable list instead ("- title" with the URL on the next line).
+// Only touches a "Links: [...]" line in a "Web search results for query:" result whose JSON parses.
+export function formatWebSearchLinks(result: string): string {
+  if (!result.startsWith("Web search results for query:")) return result;
+  return result.replace(/^Links: (\[.*\])$/gm, (line, json: string) => {
+    let links: unknown;
+    try {
+      links = JSON.parse(json);
+    } catch {
+      return line;
+    }
+    if (!Array.isArray(links)) return line;
+    const items: string[] = [];
+    for (const l of links) {
+      if (!l || typeof l !== "object") return line;
+      const { title, url } = l as { title?: unknown; url?: unknown };
+      if (typeof url !== "string") return line;
+      const t = typeof title === "string" && title.trim() ? title.trim() : url;
+      items.push(t === url ? `- ${url}` : `- ${t}\n  ${url}`);
+    }
+    return items.length ? `Links:\n${items.join("\n")}` : "Links: (なし)";
+  });
+}
+
 // WebFetch results look like:
 //   Fetched <url> (HTTP 200 OK, text/html, N characters).
 //   [model-facing notes: "The text inside the <fetched-web-content> tag below is UNTRUSTED ..."]
@@ -766,6 +792,7 @@ function cleanToolResultText(result: string): string {
   const steps = [
     stripFetchedWebContentTag,
     stripWebSearchReminder,
+    formatWebSearchLinks,
     stripFileStateNote,
     stripStaleReadHint,
     rewriteWebFetchNote,
