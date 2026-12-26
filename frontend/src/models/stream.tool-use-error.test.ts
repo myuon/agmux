@@ -63,6 +63,44 @@ describe("stripToolUseErrorTag", () => {
     expect(stripToolUseErrorTag(other)).toBe(`${head}Something else the reader should see.`);
   });
 
+  const issuesError = (issues: unknown, rest = "") =>
+    `<tool_use_error>InputValidationError: ${JSON.stringify(issues, null, 2)}${rest}</tool_use_error>`;
+
+  it("shows Zod issues as one line each and keeps the unloaded schema note", () => {
+    const raw = issuesError(
+      [{ origin: "number", code: "too_big", maximum: 3600000, inclusive: true, path: ["timeout_ms"], message: "timeout_ms must be ≤ 3600000" }],
+      "\n\nThis tool's schema was not sent to the API — it was not in the discovered-tool set derived from message history. " +
+        'Load the tool first: call ToolSearch with query "select:Monitor", then retry this call. ' +
+        'For reference, this tool\'s input schema is: {"type":"object","properties":{}}',
+    );
+    expect(stripToolUseErrorTag(raw)).toBe(
+      "InputValidationError:\ntimeout_ms must be ≤ 3600000\n\n（ツールのスキーマが未ロードのまま呼び出されました）",
+    );
+  });
+
+  it("prefixes the path and keeps unrecognized keys", () => {
+    const raw = issuesError([
+      { expected: "string", code: "invalid_type", path: ["items", 0, "name"], message: "Invalid input: expected string, received undefined" },
+      { code: "unrecognized_keys", keys: ["command2"], path: [], message: "Invalid input" },
+      { code: "unrecognized_keys", keys: ["command"], path: [], message: 'Unrecognized key: "command"' },
+      { code: "custom", path: [], message: "exactly one of command or ws" },
+    ]);
+    expect(stripToolUseErrorTag(raw)).toBe(
+      "InputValidationError:\nitems.0.name: Invalid input: expected string, received undefined\n" +
+        'Invalid input (command2)\nUnrecognized key: "command"\nexactly one of command or ws',
+    );
+  });
+
+  it.each([
+    ["broken JSON", "[\n  {\n    \"path\": [\n]"],
+    ["an issue without a message", JSON.stringify([{ code: "custom", path: [] }], null, 2)],
+    ["a union issue", JSON.stringify([{ code: "invalid_union", errors: [], path: ["a"], message: "Invalid input" }], null, 2)],
+    ["an empty array", "[]"],
+  ])("keeps the original text for %s", (_name, body) => {
+    const text = `InputValidationError: ${body}`;
+    expect(stripToolUseErrorTag(`<tool_use_error>${text}</tool_use_error>`)).toBe(text);
+  });
+
   it("leaves text without the wrapping tag unchanged", () => {
     expect(stripToolUseErrorTag("ok")).toBe("ok");
     expect(stripToolUseErrorTag("prefix <tool_use_error>x</tool_use_error>")).toBe("prefix <tool_use_error>x</tool_use_error>");
