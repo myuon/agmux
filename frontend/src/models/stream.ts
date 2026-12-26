@@ -732,7 +732,7 @@ export function stripWebSearchReminder(result: string): string {
 // Only touches a "Links: [...]" line in a "Web search results for query:" result whose JSON parses.
 export function formatWebSearchLinks(result: string): string {
   if (!result.startsWith("Web search results for query:")) return result;
-  return result.replace(/^Links: (\[.*\])$/m, (line, json: string) => {
+  return result.replace(/^Links: (\[.*\])$/gm, (line, json: string) => {
     let links: unknown;
     try {
       links = JSON.parse(json);

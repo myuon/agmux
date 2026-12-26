@@ -15,6 +15,13 @@ describe("formatWebSearchLinks", () => {
     expect(formatWebSearchLinks(`${head}Links: []\n\nsummary`)).toBe(`${head}Links: (なし)\n\nsummary`);
   });
 
+  it("formats every Links line when the result holds several searches", () => {
+    const input = `${head}Links: [{"title":"a","url":"https://example.com/a"}]\n\nLinks: [{"title":"b","url":"https://example.com/b"}]\n\nLinks: []\n\nsummary`;
+    expect(formatWebSearchLinks(input)).toBe(
+      `${head}Links:\n- a\n  https://example.com/a\n\nLinks:\n- b\n  https://example.com/b\n\nLinks: (なし)\n\nsummary`,
+    );
+  });
+
   it("leaves other text and broken JSON unchanged", () => {
     const broken = `${head}Links: [{"title":"a","url":}]\n\nsummary`;
     expect(formatWebSearchLinks(broken)).toBe(broken);
