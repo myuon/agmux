@@ -200,7 +200,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "persisted-output",
     type: "stream",
     label: "Persisted Output",
-    description: "<persisted-output> で包まれた大きなツール出力（タグを除いて表示）",
+    description: "<persisted-output> で包まれた大きなツール出力（タグを除き、見出しを短くして表示）",
     lines: persistedOutputLines,
   },
   {

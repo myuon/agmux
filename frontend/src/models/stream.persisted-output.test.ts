@@ -7,15 +7,34 @@ const wrapped =
   "<persisted-output>\nOutput too large (34.2KB). Full output saved to: /tmp/tool-results/b0rfhxob9.txt\n\nPreview (first 2KB):\nline1\n...\n</persisted-output>";
 
 describe("stripPersistedOutputTag", () => {
-  it("removes the wrapping tags and keeps the inner text", () => {
+  it("removes the wrapping tags and shortens the heading, keeping the preview", () => {
     expect(stripPersistedOutputTag(wrapped)).toBe(
-      "Output too large (34.2KB). Full output saved to: /tmp/tool-results/b0rfhxob9.txt\n\nPreview (first 2KB):\nline1\n...",
+      "出力が大きいため、先頭 2KB のみ表示しています（全体 34.2KB）\nline1\n...",
     );
   });
 
   it("keeps text that follows the closing tag", () => {
     expect(stripPersistedOutputTag(`${wrapped}\nShell cwd was reset to /repo`)).toBe(
-      "Output too large (34.2KB). Full output saved to: /tmp/tool-results/b0rfhxob9.txt\n\nPreview (first 2KB):\nline1\n...\nShell cwd was reset to /repo",
+      "出力が大きいため、先頭 2KB のみ表示しています（全体 34.2KB）\nline1\n...\nShell cwd was reset to /repo",
+    );
+  });
+
+  it("handles MB sizes", () => {
+    expect(stripPersistedOutputTag(wrapped.replace("34.2KB", "1.3MB"))).toBe(
+      "出力が大きいため、先頭 2KB のみ表示しています（全体 1.3MB）\nline1\n...",
+    );
+  });
+
+  it("only rewrites the leading heading, not the same wording inside the preview", () => {
+    const heading = "Output too large (9KB). Full output saved to: /tmp/x.txt\n\nPreview (first 2KB):";
+    expect(stripPersistedOutputTag(wrapped.replace("line1", heading))).toBe(
+      `出力が大きいため、先頭 2KB のみ表示しています（全体 34.2KB）\n${heading}\n...`,
+    );
+  });
+
+  it("keeps a heading with unknown wording", () => {
+    expect(stripPersistedOutputTag("<persisted-output>\nSaved elsewhere\nline1\n</persisted-output>")).toBe(
+      "Saved elsewhere\nline1",
     );
   });
 
@@ -46,7 +65,8 @@ describe("tool_result with <persisted-output>", () => {
     const item = findResult(wrapped);
     expect(item).toMatchObject({ kind: "tool_call" });
     expect((item as { result?: string }).result).not.toContain("persisted-output");
-    expect((item as { result?: string }).result).toContain("Output too large (34.2KB)");
+    expect((item as { result?: string }).result).toContain("（全体 34.2KB）");
+    expect((item as { result?: string }).result).not.toContain("/tmp/tool-results");
   });
 
   it("strips the tags from text-block array content", () => {
