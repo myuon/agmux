@@ -7,6 +7,7 @@ import { compactionLines } from "./compaction";
 import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
+import { abortedResultLines } from "./abortedResult";
 import { toolUseErrorLines } from "./toolUseError";
 import { toolRejectedLines } from "./toolRejected";
 import { worktreeIsolationLines } from "./worktreeIsolation";
@@ -223,6 +224,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "SendMessage Results",
     description: "停止済みエージェントの再開・uds 送信失敗・別セッション宛て・宛先不明・再開不可の SendMessage 結果（モデル向けの案内を除いて表示）",
     lines: sendMessageResultsLines,
+  },
+  {
+    id: "aborted-result",
+    type: "stream",
+    label: "Aborted Result",
+    description: "中断・エラーで終わった result（中断時は CLI の内部診断 [ede_diagnostic] の行を除いて表示）",
+    lines: abortedResultLines,
   },
   {
     id: "tool-use-error",

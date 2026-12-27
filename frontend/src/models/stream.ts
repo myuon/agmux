@@ -989,6 +989,19 @@ export function stripPersistedOutputTag(text: string): string {
   return rest ? `${inner}\n${rest}` : inner;
 }
 
+// Interrupted results carry a CLI-internal line such as
+// "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"
+// in `errors`. It says nothing beyond "interrupted", so drop just those lines.
+// Other terminal reasons keep it, since it may be the only clue there.
+function resultErrors(errors: unknown, terminalReason: unknown): string[] | undefined {
+  if (!Array.isArray(errors)) return undefined;
+  const aborted = typeof terminalReason === "string" && terminalReason.startsWith("aborted");
+  return errors
+    .filter((e): e is string => typeof e === "string")
+    .map((e) => (aborted ? e.split("\n").filter((l) => !l.startsWith("[ede_diagnostic]")).join("\n") : e))
+    .filter((e) => e !== "");
+}
+
 export function mergeStreamEntries(entries: StreamEntry[], partialText?: string, provider?: string, rootParentToolUseId: string | null = null): DisplayGroup[] {
   // First pass: collect all tool_results keyed by tool_use_id, and track Skill tool IDs
   const resultMap = new Map<string, string>();
@@ -1225,9 +1238,7 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
         durationMs: raw.duration_ms as number | undefined,
         costUsd: raw.total_cost_usd as number | undefined,
         terminalReason: typeof raw.terminal_reason === "string" ? raw.terminal_reason : undefined,
-        errors: Array.isArray(raw.errors)
-          ? (raw.errors as unknown[]).filter((e): e is string => typeof e === "string" && e !== "")
-          : undefined,
+        errors: resultErrors(raw.errors, raw.terminal_reason),
       };
       // For error results: Claude echoes the error as an assistant text message.
       // Remove only the echoed text item(s) from the preceding assistant group, keeping

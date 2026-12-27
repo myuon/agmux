@@ -4,7 +4,7 @@ import { mergeStreamEntries, type StreamEntry } from "./stream";
 const asEntries = (lines: unknown[]) => lines as unknown as StreamEntry[];
 
 describe("error result without result text", () => {
-  it("keeps terminal_reason and errors for error_during_execution", () => {
+  it("keeps terminal_reason and drops the internal diagnostic when aborted", () => {
     const groups = mergeStreamEntries(
       asEntries([
         {
@@ -24,8 +24,29 @@ describe("error result without result text", () => {
       result: "",
       subtype: "error_during_execution",
       terminalReason: "aborted_streaming",
-      errors: ["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"],
+      errors: [],
     });
+  });
+
+  it("keeps other errors next to the diagnostic when aborted", () => {
+    const groups = mergeStreamEntries(
+      asEntries([
+        {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          terminal_reason: "aborted_tools",
+          errors: ["[ede_diagnostic] result_type=user", "real error", "[ede_diagnostic] a=b\nsecond error"],
+        },
+      ]),
+    );
+    expect(groups[0].items[0]).toMatchObject({ errors: ["real error", "second error"] });
+  });
+
+  it("keeps the diagnostic when the turn was not aborted", () => {
+    const errors = ["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"];
+    const groups = mergeStreamEntries(asEntries([{ type: "result", subtype: "error_during_execution", is_error: true, errors }]));
+    expect(groups[0].items[0]).toMatchObject({ errors });
   });
 
   it("ignores non-string errors", () => {
