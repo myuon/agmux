@@ -4,6 +4,7 @@ import { escalationLines } from "./escalation";
 import { agentSubtaskLines } from "./agentSubtask";
 import { normalConversationLines } from "./normalConversation";
 import { compactionLines } from "./compaction";
+import { compactionFailedLines } from "./compactionFailed";
 import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
@@ -117,6 +118,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Compaction",
     description: "コンテキストウィンドウ圧縮(compact_boundary)前後の会話",
     lines: compactionLines,
+  },
+  {
+    id: "compaction-failed",
+    type: "stream",
+    label: "Compaction (Failed)",
+    description: "アイドル中の自動コンパクトが利用上限で失敗した状態",
+    lines: compactionFailedLines,
   },
   {
     id: "normal-conversation",
