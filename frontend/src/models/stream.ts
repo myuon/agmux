@@ -2,6 +2,7 @@
 
 import { stripBlockedSleepHint } from "./blockedSleepHint";
 import { rewriteToolRejectedMessage } from "./toolRejectedMessage";
+import { rewriteClassifierInterruptedMessage } from "./classifierInterruptedMessage";
 import { stripWorktreeIsolationHint } from "./worktreeIsolationHint";
 
 export interface StreamEntry {
@@ -774,6 +775,7 @@ function cleanToolResultText(result: string): string {
     stripBlockedSleepHint,
     stripWorktreeIsolationHint,
     rewriteToolRejectedMessage,
+    rewriteClassifierInterruptedMessage,
     stripReadSizeLimitHint,
     rewriteWebFetchSplitNote,
     rewriteNonUtf8Note,
