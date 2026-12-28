@@ -837,6 +837,14 @@ export function stripFetchedWebContentTag(result: string): string {
   return binary ? `${head}\n\n（バイナリ本体（${binary}）はローカルファイルに保存済み）` : head;
 }
 
+// Model-facing caveat Claude Code adds before the body of an old memory file.
+// Show only the age; the rest tells the model to verify before asserting.
+const MEMORY_AGE_NOTE_RE =
+  /^This memory is (\d+) days? old\. Memories are point-in-time observations, not live state\b[\s\S]*?Verify against current code before asserting as fact\.$/;
+function rewriteMemoryAgeNote(note: string): string {
+  const m = note.trim().match(MEMORY_AGE_NOTE_RE);
+  return m ? `（${m[1]}日前のメモ）` : note;
+}
 // When WebFetch gets a binary response (e.g. a PDF) the result is the model's
 // answer followed by a note with the absolute local path of the saved file:
 //   <answer>
@@ -859,7 +867,7 @@ export function rewriteWebFetchBinarySavedNote(result: string): string {
 export function stripSystemReminderTag(result: string): string {
   const m = result.match(/^\s*<system-reminder>\n?([\s\S]*?)\n?<\/system-reminder>\n?([\s\S]*)$/);
   if (!m) return result;
-  const inner = m[1];
+  const inner = rewriteMemoryAgeNote(m[1]);
   const rest = m[2].replace(/\s+$/, "");
   return rest ? `${inner}\n${rest}` : inner;
 }
@@ -1176,7 +1184,7 @@ export function stripPersistedOutputTag(text: string): string {
   // Text may follow the closing tag (e.g. Bash's "Shell cwd was reset to ...").
   const m = /^\s*<persisted-output>\n?([\s\S]*?)\n?<\/persisted-output>(?:\n|$)([\s\S]*)$/.exec(text);
   if (!m) return text;
-  const inner = m[1];
+  const inner = rewriteMemoryAgeNote(m[1]);
   const rest = m[2].replace(/\s+$/, "");
   return rest ? `${inner}\n${rest}` : inner;
 }
