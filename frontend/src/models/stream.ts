@@ -373,7 +373,7 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
     return {
       kind: "system_event",
       eventType: "idle_compact",
-      label: "ユーザー不在のため、アイドル中に自動コンパクトしました",
+      label: "ユーザー不在のため、アイドル中に自動コンパクトを開始しました",
       detail: detail ? `(${detail})` : undefined,
     };
   }
@@ -385,6 +385,16 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
         kind: "system_event",
         eventType: "compacting",
         label: "コンパクション中...",
+      };
+    }
+    // No compact_boundary follows a failed compaction, so this is its only record.
+    if (raw.compact_result === "failed") {
+      const error = typeof raw.compact_error === "string" ? raw.compact_error.replace(/^Error during compaction:\s*/, "").trim() : "";
+      return {
+        kind: "system_event",
+        eventType: "compact_failed",
+        label: "コンパクションに失敗しました",
+        detail: error || undefined,
       };
     }
     // status: null means compaction finished — skip (compact_boundary covers it)
@@ -1397,7 +1407,8 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
       // Compaction progress: the CLI emits status=compacting repeatedly while
       // the summary grows (compact_output_chars), then status=null when done.
       // Show a single "compacting" row while it runs and drop it once it ends
-      // (compact_boundary records the finished compaction).
+      // (compact_boundary records the finished compaction, compact_result=failed
+      // the failed one).
       {
         const rawSys = entry as unknown as Record<string, unknown>;
         if (rawSys.subtype === "status" && rawSys.status === "compacting" && compactingGroup) {
