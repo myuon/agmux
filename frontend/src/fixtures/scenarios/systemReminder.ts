@@ -53,6 +53,19 @@ export const systemReminderLines = [
   {
     type: "user",
     isSynthetic: true,
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: '<system-reminder>\nWebFetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead.\n</system-reminder>',
+        },
+      ],
+    },
+  },
+  {
+    type: "user",
+    isSynthetic: true,
     message: { role: "user", content: [{ type: "text", text: "<system-reminder>\nSome other note from the harness.\n</system-reminder>" }] },
   },
 ];

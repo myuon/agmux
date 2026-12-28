@@ -109,6 +109,28 @@ describe("isSynthetic user text", () => {
     });
   });
 
+  it("labels the WebFetch unavailable notice without the instruction for the model", () => {
+    const text =
+      '<system-reminder>\nWebFetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead.\n</system-reminder>';
+    const groups = mergeStreamEntries(asEntries([synthetic(text)]));
+    expect(groups[0]).toEqual({
+      role: "system",
+      items: [
+        {
+          kind: "system_event",
+          eventType: "tool_not_available",
+          label: "WebFetch を直接使えないため、サブエージェント（web-fetch）を使うよう案内しました",
+        },
+      ],
+    });
+  });
+
+  it("does not label a WebFetch unavailable notice with other wording", () => {
+    const text = "WebFetch is not available directly in this context. Something else.";
+    const groups = mergeStreamEntries(asEntries([synthetic(`<system-reminder>\n${text}\n</system-reminder>`)]));
+    expect(groups[0].items[0]).toMatchObject({ eventType: "synthetic_user_text", detail: text });
+  });
+
   it("removes the <system-reminder> wrapper from other notes and keeps their text", () => {
     const groups = mergeStreamEntries(asEntries([synthetic("<system-reminder>\nSome note\n</system-reminder>")]));
     expect(groups[0].items[0]).toMatchObject({ eventType: "synthetic_user_text", detail: "Some note" });
