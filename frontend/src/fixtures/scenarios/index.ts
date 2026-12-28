@@ -4,6 +4,7 @@ import { escalationLines } from "./escalation";
 import { agentSubtaskLines } from "./agentSubtask";
 import { normalConversationLines } from "./normalConversation";
 import { compactionLines } from "./compaction";
+import { idleCompactLines } from "./idleCompact";
 import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
@@ -117,6 +118,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Compaction",
     description: "コンテキストウィンドウ圧縮(compact_boundary)前後の会話",
     lines: compactionLines,
+  },
+  {
+    id: "idle-compact",
+    type: "stream",
+    label: "Idle Compact",
+    description: "agmux が自動で送った /compact と、ユーザーが入力した /compact",
+    lines: idleCompactLines,
   },
   {
     id: "normal-conversation",
