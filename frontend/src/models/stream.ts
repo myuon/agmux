@@ -1216,12 +1216,19 @@ function findInjectedUserTextIndices(entries: StreamEntry[], toolUseIdx: number,
 
 // Claude Code wraps large tool outputs in <persisted-output>...</persisted-output>
 // ("Output too large (..). Full output saved to: ... Preview (first 2KB): ...").
-// Remove the wrapper tags and keep the inner text (and anything after it).
+// Remove the wrapper tags, replace the heading lines (which contain a local path)
+// with a short label, and keep the preview (and anything after the closing tag).
+// A heading with any other wording is kept as is.
+const PERSISTED_OUTPUT_HEADING_RE =
+  /^Output too large \(([^)\n]+)\)\. Full output saved to: [^\n]+\n\s*?\nPreview \(first ([^)\n]+)\):(?=\n|$)/;
 export function stripPersistedOutputTag(text: string): string {
   // Text may follow the closing tag (e.g. Bash's "Shell cwd was reset to ...").
   const m = /^\s*<persisted-output>\n?([\s\S]*?)\n?<\/persisted-output>(?:\n|$)([\s\S]*)$/.exec(text);
   if (!m) return text;
-  const inner = rewriteMemoryAgeNote(m[1]);
+  const inner = rewriteMemoryAgeNote(m[1]).replace(
+    PERSISTED_OUTPUT_HEADING_RE,
+    (_, total: string, preview: string) => `出力が大きいため、先頭 ${preview} のみ表示しています（全体 ${total}）`,
+  );
   const rest = m[2].replace(/\s+$/, "");
   return rest ? `${inner}\n${rest}` : inner;
 }
