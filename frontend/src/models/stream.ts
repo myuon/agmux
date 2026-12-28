@@ -287,6 +287,19 @@ export function cleanCompactSummary(text: string): string {
     .trim();
 }
 
+// Output of a local slash command (e.g. /compact) the CLI replays as a user
+// message: "<local-command-stdout>Compacted </local-command-stdout>". It is not
+// something the user typed, so show it as a system row without the tags.
+export function parseLocalCommandOutput(text: string, command?: string): StreamDisplayItem | null {
+  const m = text.trim().match(/^<local-command-(stdout|stderr)>([\s\S]*)<\/local-command-\1>$/);
+  if (!m) return null;
+  const name = command ? `/${command} ` : "ローカルコマンド";
+  const isErr = m[1] === "stderr";
+  const label = isErr ? `${name}のエラー出力` : `${name}の出力`;
+  const detail = m[2].trim();
+  return { kind: "system_event", eventType: isErr ? "local_command_stderr" : "local_command_stdout", label, detail: detail || undefined };
+}
+
 // Labels a user text block the CLI marked isSynthetic.
 export function parseSyntheticUserText(text: string): StreamDisplayItem {
   const trimmed = text.trim();
@@ -640,7 +653,24 @@ function isProviderCoLocatedTools(provider?: string): boolean {
 // (e.g. "No such tool available", blocked commands). Show only the inner text.
 export function stripToolUseErrorTag(result: string): string {
   const m = result.match(/^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/);
-  return m ? stripNoSuchToolGuidance(stripUnloadedToolSchemaNote(shortenUnparsableJsonInputError(m[1]))) : result;
+  return m ? stripFileToolErrorHint(stripNoSuchToolGuidance(stripUnloadedToolSchemaNote(shortenUnparsableJsonInputError(m[1])))) : result;
+}
+
+// Edit / Write / Read errors state what went wrong and then tell the model what to do next
+// ("Read it again before ...", "set replace_all to true ...", "Use a skill for ...").
+// Keep the facts (including the echoed "String: ..." part) and drop the instructions.
+// Each pattern is the exact known wording, anchored to the start or end of the error, so that
+// the same words inside the echoed file content are kept.
+const FILE_TOOL_ERROR_HINT_RES = [
+  /^(File has been modified since read, either by the user or by a linter\.) Read it again before attempting to write it\.\s*$/,
+  /^(File content has changed since it was last read\. This commonly happens when a linter or formatter run via Bash rewrites the file\.) Call Read on this file to refresh, then retry the edit\.\s*$/,
+  /^(File has not been read yet\.) Read it first before writing to it\.\s*$/,
+  /^(Found \d+ matches of the string to replace, but replace_all is false\.) To replace all occurrences, set replace_all to true\. To replace only one occurrence, please provide more context to uniquely identify the instance\.(?=\n|$)/,
+  /^(String to replace not found in file\.\n[\s\S]*\n\(note: Edit also tried swapping \\uXXXX escapes and their characters; neither form matched, so the mismatch is likely elsewhere in old_string\.) Re-read the file and copy the exact surrounding text(?=\.\)\s*$)\./,
+  /^(This tool cannot read binary files\. The file appears to be a binary [^\n]*? file\.) Use a skill for this file type if one is available, or a shell command or script that can read the format\.\s*$/,
+];
+function stripFileToolErrorHint(text: string): string {
+  return FILE_TOOL_ERROR_HINT_RES.reduce((t, re) => t.replace(re, "$1"), text);
 }
 
 // When the tool input cannot be parsed as JSON, Claude Code echoes the raw input
@@ -718,6 +748,18 @@ export function stripFileStateNote(result: string): string {
   return result.replace(/\s*\(file state is current in your context — no need to Read it back\)(\s*)$/, "$1");
 }
 
+// When a tool is called with aliased parameter names (e.g. Write with `path` / `file_text`),
+// Claude Code appends a model-facing note to the result:
+// "\n\nNote: Write's parameters are named `file_path` and `content`. `path` was read as `file_path`."
+// When both the alias and the real name are given, the sentence is "`path` repeated `file_path` and was ignored.";
+// an unsupported extra one gives "`description` was ignored."
+// Drop only that exact trailing note.
+const PARAM_ALIAS_NOTE_RE =
+  /\s*Note: [A-Za-z]+'s parameters are named `\w+`(?:, `\w+`)*,? and `\w+`\.(?: `\w+` (?:was read as `\w+`|(?:repeated `\w+` and )?was ignored)\.)+\s*$/;
+export function stripParamAliasNote(result: string): string {
+  return result.replace(PARAM_ALIAS_NOTE_RE, "");
+}
+
 // Claude Code appends a model-facing instruction to WebSearch results. Drop it from the display.
 const WEB_SEARCH_REMINDER = "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.";
 export function stripWebSearchReminder(result: string): string {
@@ -767,6 +809,7 @@ function cleanToolResultText(result: string): string {
   const steps = [
     stripFetchedWebContentTag,
     stripWebSearchReminder,
+    stripParamAliasNote,
     stripFileStateNote,
     stripStaleReadHint,
     rewriteWebFetchNote,
@@ -776,11 +819,13 @@ function cleanToolResultText(result: string): string {
     stripWorktreeIsolationHint,
     rewriteToolRejectedMessage,
     stripReadSizeLimitHint,
+    rewriteOversizedResultNote,
     rewriteWebFetchSplitNote,
     rewriteNonUtf8Note,
     rewriteSubagentReportFileBlocked,
     rewriteListAgentsSelfNote,
     stripAgmuxToolResultHints,
+    rewriteClaudeDocsViewerHint,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
 }
@@ -803,6 +848,16 @@ const LIST_AGENTS_SELF_NOTE_RE =
   /^This session is (.+?) — the name other sessions use to message it \(it is not listed below; a message to it would be a message to yourself\)\.(?=\n|$)/;
 export function rewriteListAgentsSelfNote(result: string): string {
   return result.replace(LIST_AGENTS_SELF_NOTE_RE, (_, name: string) => `このセッション: ${name}`);
+}
+
+// The Claude Docs connector appends a long model-facing instruction after the
+// JSON of a doc-creating batch result:
+// "The doc's viewer is at https://claude.ai/artifact/<id> — NOT open for the user yet. Open it NOW, ..."
+// Keep the doc URL, drop the instruction. Only the exact leading wording is matched.
+const CLAUDE_DOCS_VIEWER_HINT_RE =
+  /\n*The doc's viewer is at (https:\/\/claude\.ai\/artifact\/\S+) — NOT open for the user yet\. Open it NOW[\s\S]*$/;
+export function rewriteClaudeDocsViewerHint(result: string): string {
+  return result.replace(CLAUDE_DOCS_VIEWER_HINT_RE, (_, url: string) => `\n\nドキュメント: ${url}`);
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
@@ -846,6 +901,18 @@ export function stripModifiedOnDiskInstruction(result: string): string {
 export function stripReadSizeLimitHint(result: string): string {
   const m = result.match(/^(\s*(?:Error: )?File content \([\d,]+ tokens\) exceeds maximum allowed tokens \([\d,]+\)\.)\s+Use offset and limit[\s\S]*$/);
   return m ? m[1].trim() : result;
+}
+
+// When a tool result (e.g. an MCP tool) is too large, Claude Code replaces it with
+// "Error: result (N characters) exceeds maximum allowed tokens. Output has been saved to <path>."
+// followed by a "Format: ..." line, a "Use jq ..." line and a model-facing
+// "REQUIREMENTS FOR SUMMARIZATION/ANALYSIS/REVIEW:" list. Keep the size and the path,
+// drop the instructions. Only the exact known wording (whole text) is rewritten.
+const OVERSIZED_RESULT_NOTE_RE =
+  /^\s*Error: result \(([\d,]+) characters\) exceeds maximum allowed tokens\. Output has been saved to (\S+?)\.\n(?:Format: [^\n]*\n)?(?:Use jq [^\n]*\n)?REQUIREMENTS FOR SUMMARIZATION\/ANALYSIS\/REVIEW:\n- You MUST read the content from the file at [\s\S]*$/;
+export function rewriteOversizedResultNote(result: string): string {
+  const m = result.match(OVERSIZED_RESULT_NOTE_RE);
+  return m ? `結果が大きすぎるため（${m[1]} 文字）、ファイルに保存されました\n${m[2]}` : result;
 }
 
 // WebFetch results can contain a harness note for the model in the middle of the text, on its own line:
@@ -1439,6 +1506,21 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           else groups.push({ role: "system", items: sysItems });
         }
         continue;
+      }
+
+      // Replayed output of a local slash command (e.g. /compact): system row, not a user bubble.
+      {
+        const content = entry.message?.content;
+        const texts = typeof content === "string" ? [content] : blocks.filter((b) => b.type === "text" && b.text).map((b) => b.text as string);
+        const command = (entry as { local_command_run?: { command?: unknown } }).local_command_run?.command;
+        const localItems = texts.map((t) => parseLocalCommandOutput(t, typeof command === "string" ? command : undefined));
+        if (localItems.length > 0 && localItems.every((x) => x !== null) && blocks.every((b) => b.type === "text")) {
+          const sysItems = localItems as StreamDisplayItem[];
+          const last = groups[groups.length - 1];
+          if (last && last.role === "system" && last !== compactingGroup) last.items.push(...sysItems);
+          else groups.push({ role: "system", items: sysItems });
+          continue;
+        }
       }
 
       // Only show user text/image content (tool_results are merged into assistant tool_call items)

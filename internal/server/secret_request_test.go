@@ -196,6 +196,25 @@ func TestSecretRequest_Cancel(t *testing.T) {
 	}
 }
 
+func TestSecretRequest_CancelWithMessage(t *testing.T) {
+	env := newSecretRequestTestEnv(t)
+	done := startSecretEscalation(t, env, "s1", "esc3", "SOME_TOKEN")
+	// Free text other than a cancel is still refused.
+	if rec := doJSON(t, env.s, http.MethodPost, "/api/sessions/s1/escalate/respond", `{"id":"esc3","response":"sk-something"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("free text status = %d", rec.Code)
+	}
+	if rec := doJSON(t, env.s, http.MethodPost, "/api/sessions/s1/escalate/respond", `{"id":"esc3","response":"secret_cancelled:別のキーを使って"}`); rec.Code != http.StatusOK {
+		t.Fatalf("cancel status = %d body=%s", rec.Code, rec.Body)
+	}
+	out := waitEscalation(t, done)
+	if out["response"] != "secret_cancelled:別のキーを使って" {
+		t.Fatalf("escalation result = %v", out)
+	}
+	if _, err := env.s.secrets.Get("SOME_TOKEN"); err == nil {
+		t.Fatal("secret stored on cancel")
+	}
+}
+
 func TestSecretRequest_Validation(t *testing.T) {
 	env := newSecretRequestTestEnv(t)
 	for _, b := range []string{

@@ -28,6 +28,7 @@ import { StatusDot } from "../components/StatusBadge";
 import { useMarkSessionRead } from "../hooks/useMarkSessionRead";
 import { setActiveSessionName } from "../activeSession";
 import { useWebSocket, useStreamSubscription } from "../hooks/useWebSocket";
+import { applyStreamCursor } from "../lib/streamCursor";
 import { useVisibleInterval } from "../hooks/usePageVisible";
 import { ChoiceCardsStream } from "../components/session/ChoiceCards";
 import { StreamOutputView, ActiveTasksPanel } from "../components/session/StreamOutputView";
@@ -521,29 +522,16 @@ function SessionPageInner({ session: initialSession, deferred }: { session: Sess
             regular.push(line);
           }
         }
-        // Cursor-based dedupe. `total` is the number of persisted lines after
-        // this update, so the persisted lines it carries occupy the indices
-        // [total - regular.length, total - 1]. Anything below the cursor was
-        // already applied (the initial snapshot, or the very same broadcast
-        // delivered twice) and must be dropped, otherwise the line renders
-        // twice (issue #709). Content-based dedupe is not usable here: the
-        // same line legitimately repeats (e.g. running the same command twice).
-        // A shrinking `total` means the persisted stream was reset (context
-        // cleared from another tab or the CLI). Drop the stale cursor instead
-        // of silently discarding every line that follows.
-        const cursorRaw = streamCursorRef.current;
-        const cursor = cursorRaw !== null && total >= cursorRaw ? cursorRaw : null;
-        if (cursorRaw !== null && cursor === null) {
+        // Cursor-based dedupe (see applyStreamCursor). The cursor must advance
+        // here, otherwise a catch-up after a hidden-tab resume or reconnect
+        // re-fetches and re-appends everything since the initial load (#1029).
+        const { fresh, nextCursor, reset } = applyStreamCursor(regular, total, streamCursorRef.current);
+        if (reset) {
           // History was reset; the old start index no longer applies.
           historyGenRef.current++;
           setHistoryStart(0);
         }
-        let fresh = regular;
-        if (cursor !== null && regular.length > 0) {
-          const firstIndex = total - regular.length;
-          const skip = Math.min(Math.max(cursor - firstIndex, 0), regular.length);
-          if (skip > 0) fresh = regular.slice(skip);
-        }
+        streamCursorRef.current = nextCursor;
         if (fresh.length > 0) {
           setStreamLines((prev) => [...prev, ...fresh]);
         }
@@ -1695,6 +1683,23 @@ export function EscalationBanner({ escalationId, message, timedOut, timeoutSecon
     }
   };
 
+  // Cancels a login / handoff / secret request. With a message, the response
+  // is "<cancelled>:<message>" so the agent receives what the user wrote.
+  const cancelRequest = async (cancelled: string, msg?: string): Promise<boolean> => {
+    if (sending) return false;
+    setSending(true);
+    try {
+      const trimmed = msg?.trim();
+      await api.respondEscalation(sessionId, escalationId, trimmed ? `${cancelled}:${trimmed}` : cancelled);
+      onResponded();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setSending(false);
+    }
+  };
+
   return (
     <div className="shrink-0 sticky bottom-0 bg-white pt-2 pb-4 px-4 sm:px-8 -mx-4 sm:-mx-8 border-t border-gray-100">
       <div className="border border-red-300 rounded-lg bg-red-50 p-3 space-y-2">
@@ -1730,89 +1735,69 @@ export function EscalationBanner({ escalationId, message, timedOut, timeoutSecon
         {timedOut ? (
           <div className="text-xs text-amber-700">タイムアウト - エージェントは自動続行しました</div>
         ) : secretRequest ? (
-          <div className="flex flex-wrap items-center gap-2" data-testid="secret-request-banner">
-            <Link
-              to={secretRequestPath(escalationId, sessionId)}
-              className="px-4 py-1.5 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
-            >
-              入力画面を開く（<span className="font-mono">{secretRequest.name}</span>）
-            </Link>
-            <button
-              onClick={async () => {
-                if (sending) return;
-                setSending(true);
-                try {
-                  await api.respondEscalation(sessionId, escalationId, SECRET_RESPONSE_CANCELLED);
-                  onResponded();
-                } catch {
-                  // ignore
-                } finally {
-                  setSending(false);
-                }
-              }}
-              disabled={sending}
-              className="px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-50"
-            >
-              キャンセル
-            </button>
-          </div>
-        ) : loginUrl ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {loginHost ? (
+          <div className="space-y-2" data-testid="secret-request-banner">
+            <div className="flex flex-wrap items-center gap-2">
               <Link
-                to={loginRequestPath(loginUrl, escalationId, sessionId)}
+                to={secretRequestPath(escalationId, sessionId)}
                 className="px-4 py-1.5 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
               >
-                リモートブラウザでログイン（{loginHost}）
+                入力画面を開く（<span className="font-mono">{secretRequest.name}</span>）
               </Link>
-            ) : (
-              <span className="text-xs text-red-700">URL が不正なため開けません</span>
-            )}
-            <button
-              onClick={async () => {
-                if (sending) return;
-                setSending(true);
-                try {
-                  await api.respondEscalation(sessionId, escalationId, "login_cancelled");
-                  onResponded();
-                } catch {
-                  // ignore
-                } finally {
-                  setSending(false);
-                }
-              }}
-              disabled={sending}
-              className="px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-50"
-            >
-              キャンセル
-            </button>
+              <button
+                onClick={() => cancelRequest(SECRET_RESPONSE_CANCELLED)}
+                disabled={sending}
+                className="px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+              >
+                キャンセル
+              </button>
+            </div>
+            <CancelWithMessageForm
+              sending={sending}
+              onSubmit={(msg) => cancelRequest(SECRET_RESPONSE_CANCELLED, msg)}
+              note="シークレットの値はここに入力しないでください（エージェントに渡ります）"
+            />
+          </div>
+        ) : loginUrl ? (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {loginHost ? (
+                <Link
+                  to={loginRequestPath(loginUrl, escalationId, sessionId)}
+                  className="px-4 py-1.5 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
+                >
+                  リモートブラウザでログイン（{loginHost}）
+                </Link>
+              ) : (
+                <span className="text-xs text-red-700">URL が不正なため開けません</span>
+              )}
+              <button
+                onClick={() => cancelRequest("login_cancelled")}
+                disabled={sending}
+                className="px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+              >
+                キャンセル
+              </button>
+            </div>
+            <CancelWithMessageForm sending={sending} onSubmit={(msg) => cancelRequest("login_cancelled", msg)} />
           </div>
         ) : handoff ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to={handoffRequestPath(escalationId, sessionId)}
-              className="px-4 py-1.5 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
-            >
-              ブラウザを開いて引き継ぐ
-            </Link>
-            <button
-              onClick={async () => {
-                if (sending) return;
-                setSending(true);
-                try {
-                  await api.respondEscalation(sessionId, escalationId, "handoff_cancelled");
-                  onResponded();
-                } catch {
-                  // ignore
-                } finally {
-                  setSending(false);
-                }
-              }}
-              disabled={sending}
-              className="px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-50"
-            >
-              キャンセル
-            </button>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to={handoffRequestPath(escalationId, sessionId)}
+                className="px-4 py-1.5 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
+              >
+                ブラウザを開いて引き継ぐ
+              </Link>
+              <button
+                onClick={() => cancelRequest("handoff_cancelled")}
+                disabled={sending}
+                className="px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+              >
+                キャンセル
+              </button>
+            </div>
+            <CancelWithMessageForm sending={sending} onSubmit={(msg) => cancelRequest("handoff_cancelled", msg)} />
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="flex gap-2">
@@ -1836,6 +1821,47 @@ export function EscalationBanner({ escalationId, message, timedOut, timeoutSecon
         )}
       </div>
     </div>
+  );
+}
+
+// CancelWithMessageForm lets the user cancel a pending request while leaving a
+// message for the agent (e.g. "ログインできないので別の方法で").
+function CancelWithMessageForm({ sending, onSubmit, note }: {
+  sending: boolean;
+  onSubmit: (message: string) => Promise<boolean>;
+  note?: string;
+}) {
+  const [text, setText] = useState("");
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!text.trim() || sending) return;
+        if (await onSubmit(text)) setText("");
+      }}
+      className="space-y-1"
+      data-testid="cancel-with-message"
+    >
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="メッセージを添えてキャンセル..."
+          autoComplete="off"
+          className="flex-1 min-w-0 border border-gray-300 rounded-md px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-300 focus:border-red-300"
+          disabled={sending}
+        />
+        <button
+          type="submit"
+          disabled={sending || !text.trim()}
+          className="shrink-0 px-3 py-1.5 text-sm border border-red-300 rounded-md bg-white text-red-700 hover:bg-red-100 disabled:opacity-50 transition-colors"
+        >
+          送信してキャンセル
+        </button>
+      </div>
+      {note && <div className="text-xs text-red-700">{note}</div>}
+    </form>
   );
 }
 
