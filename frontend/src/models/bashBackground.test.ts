@@ -39,7 +39,7 @@ describe("summarizeBashBackgroundResult", () => {
   it("keeps output printed before a command was moved at the foreground maximum", () => {
     const r = `[… earlier output omitted; full output: /tmp/x.txt]\ncnn_r1.pt\nlogs\nCommand was moved to the background (ID: b6ud3tsoo) after running for 600s, the maximum for a foreground command. Output is being written to: ${path}. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. To check interim output, use Read on that file path.`;
     expect(summarizeBashBackgroundResult(r)).toEqual({
-      output: "[… earlier output omitted; full output: /tmp/x.txt]\ncnn_r1.pt\nlogs",
+      output: "…（それより前の出力は省略されています）\ncnn_r1.pt\nlogs",
       summary: `フォアグラウンドの上限（600秒）に達したため、バックグラウンドに移しました\n完了すると通知されます（30分を超えると停止されます）`,
     });
   });
