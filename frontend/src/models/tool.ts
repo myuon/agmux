@@ -131,9 +131,18 @@ const HANDBACK_NOTE_STARTS = [
   "[harness: subagent output matched instruction-shaped pattern(s):",
 ];
 
-// True when every line is something the harness puts before the marker: the
-// tools-used note, a bracketed note, or SendMessage's "Resumed agent" JSON.
-function isHandbackPreamble(lines: string[]): boolean {
+// When a subagent is cut off by an API error (e.g. a usage limit), the harness
+// puts these two lines before the frame. The error line is kept for the reader.
+const TERMINATED_EARLY_PREFIX = "Agent terminated early due to an API error:";
+const PARTIAL_OUTPUT_PREFIX = "Everything below is PARTIAL output recovered from the agent";
+const PARTIAL_OUTPUT_NOTE = "(以下はサブエージェントが打ち切られる前の途中までの出力です)";
+
+// Returns the reader-facing notes when every line is something the harness
+// puts before the marker: the tools-used note, a bracketed note, the
+// "terminated early" lines, or SendMessage's "Resumed agent" JSON. Returns
+// null when any other line is present.
+function parseHandbackPreamble(lines: string[]): string[] | null {
+  const notes: string[] = [];
   let inNote = false;
   for (const line of lines) {
     const l = line.trim();
@@ -141,13 +150,21 @@ function isHandbackPreamble(lines: string[]): boolean {
       inNote = !l.endsWith("]");
       continue;
     }
+    if (l.startsWith(TERMINATED_EARLY_PREFIX)) {
+      notes.push(l);
+      continue;
+    }
+    if (l.startsWith(PARTIAL_OUTPUT_PREFIX)) {
+      notes.push(PARTIAL_OUTPUT_NOTE);
+      continue;
+    }
     const known =
       l === "" ||
       /^<tools-used-before-summary>[\s\S]*<\/tools-used-before-summary>$/.test(l) ||
       (l.startsWith("{") && l.endsWith("}") && l.includes('"message":"Resumed agent.'));
-    if (!known) return false;
+    if (!known) return null;
   }
-  return !inNote;
+  return inNote ? null : notes;
 }
 
 /**
@@ -156,7 +173,8 @@ function isHandbackPreamble(lines: string[]): boolean {
  * ends with "The report follows:", then the report with every line indented by
  * two spaces. Trailers such as `agentId: ...` and `<usage>` follow at column
  * zero. This strips the note and preamble, un-indents the report and keeps the
- * trailers. Results without the frame are returned unchanged.
+ * trailers. If the subagent was cut off by an API error, the error line and a
+ * short note that the report is partial are kept above the report. Results without the frame are returned unchanged.
  */
 export function stripSubagentHandback(result: string): string {
   const lines = result.split("\n");
@@ -164,7 +182,8 @@ export function stripSubagentHandback(result: string): string {
   if (markerIdx < 0) return result;
   // Only known harness lines (or blank lines) may precede the marker;
   // otherwise this is not the hand-back frame and nothing is stripped.
-  if (!isHandbackPreamble(lines.slice(0, markerIdx))) return result;
+  const notes = parseHandbackPreamble(lines.slice(0, markerIdx));
+  if (!notes) return result;
   const startIdx = lines.findIndex((l, i) => i >= markerIdx && l.includes(HANDBACK_REPORT_START));
   if (startIdx < 0) return result;
   const head = lines[startIdx];
@@ -179,7 +198,8 @@ export function stripSubagentHandback(result: string): string {
     else break;
   }
   const rest = lines.slice(i).join("\n");
-  const body = report.join("\n").trim();
+  const reportBody = report.join("\n").trim();
+  const body = notes.length ? [notes.join("\n"), reportBody].filter(Boolean).join("\n\n") : reportBody;
   return rest ? `${body}\n\n${rest}` : body;
 }
 
