@@ -34,6 +34,12 @@ export const fetchedWebContentLines = [
           name: "WebFetch",
           input: { url: "https://example.com/docs/report.pdf", prompt: "要点を教えて" },
         },
+        {
+          type: "tool_use",
+          id: "toolu_fwc_4",
+          name: "WebFetch",
+          input: { url: "https://example.com/papers/bridge.pdf", prompt: "著者と結論を教えて" },
+        },
       ],
     },
   },
@@ -57,6 +63,12 @@ export const fetchedWebContentLines = [
           type: "tool_result",
           tool_use_id: "toolu_fwc_3",
           content: `Fetched https://example.com/docs/report.pdf (HTTP 200 OK, application/pdf, 589582 characters, truncated to the first 39382, then a model-extracted summary of the rest).\n${untrustedNote}\n<fetched-web-content>\n本文の文字として読み取れる部分がありません。\n</fetched-web-content>\n\n[Binary content (application/pdf, 608KB) was saved to a local file for the caller. You cannot open files here, and the harness gives the caller the path itself — say that the file was saved, but do not put any file path in your report.]`,
+        },
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_fwc_4",
+          content:
+            "I can't find the requested information in the content you provided. It appears to be a raw, compressed PDF file, so I can't read the title or authors.\n\n[Binary content (application/pdf, 672.6KB) also saved to /Users/me/.claude/projects/-Users-me-project/00000000-0000-0000-0000-000000000000/tool-results/webfetch-1796223812468-abc123.pdf]",
         },
       ],
     },

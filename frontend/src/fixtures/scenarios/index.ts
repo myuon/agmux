@@ -8,15 +8,18 @@ import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
+import { fileToolErrorLines } from "./fileToolError";
 import { toolRejectedLines } from "./toolRejected";
 import { worktreeIsolationLines } from "./worktreeIsolation";
 import { nonUtf8ReadLines } from "./nonUtf8Read";
 import { webFetchSplitNoteLines } from "./webFetchSplitNote";
 import { readSizeLimitLines } from "./readSizeLimit";
+import { oversizedResultLines } from "./oversizedResult";
 import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
 import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
 import { taskSummaryHarnessNoteLines } from "./taskSummaryHarnessNote";
+import { agentTerminatedEarlyLines } from "./agentTerminatedEarly";
 import { monitorLines } from "./monitor";
 import { scheduleWakeupLines } from "./scheduleWakeup";
 import { taskStopLines } from "./taskStop";
@@ -233,6 +236,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: toolUseErrorLines,
   },
   {
+    id: "file-tool-error",
+    type: "stream",
+    label: "File Tool Error",
+    description: "Edit / Read のエラー結果（モデル向けの指示を除いて表示）",
+    lines: fileToolErrorLines,
+  },
+  {
     id: "tool-rejected",
     type: "stream",
     label: "Tool Rejected",
@@ -299,7 +309,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "write-alias",
     type: "stream",
     label: "Write (path/file_text)",
-    description: "Write が path / file_text エイリアスで呼ばれてもファイル名と本文を表示する",
+    description: "Write が path / file_text エイリアスで呼ばれてもファイル名と本文を表示し、結果末尾のモデル向け注記を隠す",
     lines: writeAliasLines,
   },
   {
@@ -338,6 +348,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: taskSummaryHarnessNoteLines,
   },
   {
+    id: "agent-terminated-early",
+    type: "stream",
+    label: "Agent Terminated Early",
+    description: "API エラーで打ち切られたサブエージェントの hand-back からフレームを外し、エラーと途中までの出力である旨を残す",
+    lines: agentTerminatedEarlyLines,
+  },
+  {
     id: "modified-on-disk-note",
     type: "stream",
     label: "Modified On Disk Note",
@@ -357,6 +374,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Read size limit",
     description: "Read のサイズ超過エラー（モデル向けの指示を除いて表示）",
     lines: readSizeLimitLines,
+  },
+  {
+    id: "oversized-result",
+    type: "stream",
+    label: "Oversized tool result",
+    description: "MCP の結果が大きすぎてファイルに保存されたときの通知（モデル向けの指示を除いて表示）",
+    lines: oversizedResultLines,
   },
   {
     id: "worktree-isolation",

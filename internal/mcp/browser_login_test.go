@@ -14,6 +14,7 @@ func TestRequestBrowserLoginOutcomes(t *testing.T) {
 	}{
 		{"completed", `{"response":"login_completed","timed_out":false}`, "[COMPLETED]", "TIMED OUT"},
 		{"cancelled", `{"response":"login_cancelled","timed_out":false}`, "[CANCELLED]", "[COMPLETED]"},
+		{"cancelled with message", `{"response":"login_cancelled:ログインできないので別の方法で","timed_out":false}`, "[CANCELLED] ユーザーがログインをキャンセルし、次のメッセージを残しました: ログインできないので別の方法で", "[RESPONDED]"},
 		{"timeout", `{"response":"auto","timed_out":true}`, "[TIMED OUT]", "[COMPLETED]"},
 	}
 	for _, c := range cases {
@@ -58,5 +59,18 @@ func TestRequestBrowserLoginRejectsBadInput(t *testing.T) {
 	}
 	if called {
 		t.Fatal("backend was called for rejected input")
+	}
+}
+
+func TestFormatCancelWithEmptyMessage(t *testing.T) {
+	// "<cancelled>:" with a blank message behaves like a plain cancel.
+	if got := formatLoginOutcome("https://example.com", "login_cancelled:  ", false); got != formatLoginOutcome("https://example.com", "login_cancelled", false) {
+		t.Fatalf("login = %s", got)
+	}
+	if got := formatHandoffOutcome("handoff_cancelled:", false); got != formatHandoffOutcome("handoff_cancelled", false) {
+		t.Fatalf("handoff = %s", got)
+	}
+	if got := formatSecretOutcome("X", "secret_cancelled:", false); got != formatSecretOutcome("X", "secret_cancelled", false) {
+		t.Fatalf("secret = %s", got)
 	}
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeStreamEntries, stripFetchedWebContentTag, type StreamEntry } from "./stream";
+import { mergeStreamEntries, rewriteWebFetchBinarySavedNote, stripFetchedWebContentTag, type StreamEntry } from "./stream";
 
 const asEntries = (lines: unknown[]) => lines as unknown as StreamEntry[];
 
@@ -64,5 +64,31 @@ describe("WebFetch tool_result", () => {
 
   it("strips text-block array content", () => {
     expect(findResult([{ type: "text", text: withNote }])?.result).toBe("Fetched https://example.com/b (HTTP 200 OK, text/html, 10 characters).\nhello");
+  });
+
+  it("replaces the trailing binary note with a local path by a short note", () => {
+    const answer = "I can't read this PDF.";
+    const note = "\n\n[Binary content (application/pdf, 672.6KB) also saved to /Users/me/.claude/projects/p/s/tool-results/webfetch-1-abc.pdf]";
+    expect(findResult(answer + note)?.result).toBe(`${answer}\n\n（バイナリ本体（application/pdf, 672.6KB）はローカルファイルに保存済み）`);
+  });
+});
+
+describe("rewriteWebFetchBinarySavedNote", () => {
+  it("replaces only the trailing note", () => {
+    expect(rewriteWebFetchBinarySavedNote("本文\n\n[Binary content (application/pdf, 1.5MB) also saved to /tmp/x/webfetch-1.pdf]\n")).toBe(
+      "本文\n\n（バイナリ本体（application/pdf, 1.5MB）はローカルファイルに保存済み）",
+    );
+  });
+
+  it("returns only the short note when there is no answer", () => {
+    expect(rewriteWebFetchBinarySavedNote("[Binary content (application/pdf, 52KB) also saved to /tmp/a.pdf]")).toBe(
+      "（バイナリ本体（application/pdf, 52KB）はローカルファイルに保存済み）",
+    );
+  });
+
+  it("leaves the note unchanged when it is not at the end", () => {
+    const text = "[Binary content (application/pdf, 52KB) also saved to /tmp/a.pdf]\nmore";
+    expect(rewriteWebFetchBinarySavedNote(text)).toBe(text);
+    expect(rewriteWebFetchBinarySavedNote("ok")).toBe("ok");
   });
 });
