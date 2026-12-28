@@ -1,6 +1,8 @@
 const SCHEDULED_RE =
   /^Next wakeup scheduled for (\d{1,2}:\d{2}(?::\d{2})?) \(in (\d+)s\)( \(clamped to \d+s from your requested value\))?\. If you owe the user a status update/;
 const STOPPED_RE = /^Loop stopped — cancelled (\d+) pending wakeup\(s\); no further dynamic-loop wakeups scheduled\./;
+const STOPPED_NONE_RE = /^Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel\./;
+const CRON_NOT_STOPPED_RE = /fixed-interval \/loop \(a recurring cron\), it is NOT stopped by this call/;
 
 function formatDuration(totalSec: number): string {
   const h = Math.floor(totalSec / 3600);
@@ -27,6 +29,12 @@ export function summarizeScheduleWakeupResult(result: string): string | null {
   const stopped = text.match(STOPPED_RE);
   if (stopped) {
     return `ループを停止しました（予約済みの起床 ${stopped[1]} 件を取り消し）`;
+  }
+  if (STOPPED_NONE_RE.test(text)) {
+    const line = "ループを停止しました（取り消す起床予約はありませんでした）";
+    return CRON_NOT_STOPPED_RE.test(text)
+      ? `${line}\n固定間隔の /loop（cron）はこの操作では止まりません`
+      : line;
   }
   return null;
 }
