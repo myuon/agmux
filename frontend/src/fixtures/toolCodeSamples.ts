@@ -18,6 +18,20 @@ export const codeToolSamples: { label: string; item: ToolCallItem }[] = [
     }
   },
   {
+    "label": "Bash (ANSI カラー出力)",
+    "item": {
+      "kind": "tool_call",
+      "name": "Bash",
+      "input": {
+        "command": "npx wrangler deploy",
+        "description": "Deploy worker"
+      },
+      "result": "\u001b[31m✘ \u001b[41;31m[\u001b[41;97mERROR\u001b[41;31m]\u001b[0m \u001b[1mA request to the Cloudflare API (/accounts/xxxx/workers/scripts/app) failed.\u001b[0m\n\n  Authentication error [code: 10000]\n\n\u001b[33m▲ \u001b[43;33m[\u001b[43;30mWARNING\u001b[43;33m]\u001b[0m \u001b[1mProcessing wrangler.toml configuration\u001b[0m",
+      "isError": true,
+      "toolUseId": "preview-bash-ansi"
+    }
+  },
+  {
     "label": "Read (途中から: 120-140行目)",
     "item": {
       "kind": "tool_call",

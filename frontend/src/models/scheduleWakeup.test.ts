@@ -33,6 +33,14 @@ describe("summarizeScheduleWakeupResult", () => {
     ).toBe("ループを停止しました（予約済みの起床 1 件を取り消し）");
   });
 
+  it("summarizes a stopped loop with no pending wakeup", () => {
+    expect(
+      summarizeScheduleWakeupResult(
+        "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn.",
+      ),
+    ).toBe("ループを停止しました（取り消す起床予約はありませんでした）\n固定間隔の /loop（cron）はこの操作では止まりません");
+  });
+
   it("returns null for other text", () => {
     expect(summarizeScheduleWakeupResult("hello")).toBeNull();
     expect(summarizeScheduleWakeupResult("Next wakeup scheduled for tomorrow")).toBeNull();
