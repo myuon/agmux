@@ -1258,6 +1258,18 @@ function resultErrors(errors: unknown, terminalReason: unknown): string[] | unde
     .filter((e) => e !== "");
 }
 
+// The "/compact" that agmux itself sent for idle_compact. SendIdleCompact always
+// records the agmux_idle_compact line right before it, so only the directly
+// following line counts; a "/compact" typed by the user stays a user message.
+function isIdleCompactCommand(entries: StreamEntry[], idx: number): boolean {
+  const prev = entries[idx - 1] as unknown as Record<string, unknown> | undefined;
+  return (
+    prev?.type === "system" &&
+    prev.subtype === "agmux_idle_compact" &&
+    (entries[idx].message?.content as unknown) === "/compact"
+  );
+}
+
 export function mergeStreamEntries(entries: StreamEntry[], partialText?: string, provider?: string, rootParentToolUseId: string | null = null): DisplayGroup[] {
   // First pass: collect all tool_results keyed by tool_use_id, and track Skill tool IDs
   const resultMap = new Map<string, string>();
@@ -1688,6 +1700,11 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
     } else if (entry.type === "user") {
       // Skip user text that was folded into a Skill tool call
       if (skillSkipIndices.has(idx)) {
+        continue;
+      }
+
+      // The agmux_idle_compact row already tells that agmux started the compaction.
+      if (isIdleCompactCommand(entries, idx)) {
         continue;
       }
 
