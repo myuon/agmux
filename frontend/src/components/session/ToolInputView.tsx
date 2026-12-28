@@ -8,6 +8,7 @@ import { summarizeScheduleWakeupResult } from "../../models/scheduleWakeup";
 import { summarizeTaskStopResult } from "../../models/taskStop";
 import { isAgentToolName } from "../../models/stream";
 import { formatAgentResultTrailers, formatSendMessageResult, stripSubagentHandback } from "../../models/tool";
+import { stripAnsi } from "../../lib/ansi";
 
 const labelClass = "text-gray-400 text-[10px] uppercase tracking-wide";
 
@@ -120,12 +121,15 @@ const plainOutputClass = "text-gray-600 text-xs overflow-x-auto whitespace-pre-w
  * snippet) the numbered block is highlighted using the original line numbers
  * from the result; everything else is plain text.
  */
-export function ToolResultView({ toolName, input, result, isError }: {
+export function ToolResultView({ toolName, input, result: rawResult, isError }: {
   toolName: string;
   input: unknown;
   result: string;
   isError?: boolean;
 }) {
+  // Command output (Bash etc.) may carry terminal color codes; drop them so the
+  // <pre> doesn't show raw ESC[31m sequences.
+  const result = stripAnsi(rawResult);
   const filePath = input && typeof input === "object" ? ((input as Record<string, unknown>).file_path ?? (input as Record<string, unknown>).path) : undefined;
   const numbered =
     !isError && (toolName === "Read" || toolName === "Edit" || toolName === "MultiEdit" || toolName === "Write")
