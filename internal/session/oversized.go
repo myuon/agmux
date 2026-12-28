@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -232,6 +233,20 @@ func buildOversizedReplacement(size int64, s *lineSniffer) []byte {
 	}
 	out, _ := json.Marshal(m)
 	return out
+}
+
+// ErrMessageTooLarge is returned when a message, serialized as one input line,
+// exceeds what the holder accepts. Nothing has been recorded or delivered.
+var ErrMessageTooLarge = errors.New("送信メッセージが大きすぎます")
+
+// checkInputLineSize returns ErrMessageTooLarge if the holder would drop an
+// input line of size bytes (without the newline).
+func checkInputLineSize(size int) error {
+	if size <= linereader.DefaultMaxLine {
+		return nil
+	}
+	return fmt.Errorf("%w（%s、上限 %s）。画像を減らすか、分けて送ってください",
+		ErrMessageTooLarge, formatBytes(int64(size)), formatBytes(linereader.DefaultMaxLine))
 }
 
 // buildOversizedInputNotice is the stream line shown when a message sent to

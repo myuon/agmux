@@ -1141,6 +1141,12 @@ func (sp *HolderStreamProcess) sendClaude(message string, images []ImageData) er
 		return fmt.Errorf("marshal message: %w", err)
 	}
 
+	// The holder drops input lines over its limit and reports that only
+	// asynchronously, so refuse here, before anything is recorded or sent.
+	if err := checkInputLineSize(len(data)); err != nil {
+		return err
+	}
+
 	// Record user message in memory (holder writes to JSONL file via stdin echo)
 	line := string(data)
 	sp.mu.Lock()

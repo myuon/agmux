@@ -26,6 +26,9 @@ func (f *sendSessions) SendKeysWithImages(id, text string, images []session.Imag
 	if id == "boom" {
 		return fmt.Errorf("boom")
 	}
+	if id == "large" {
+		return fmt.Errorf("%w: 10.1MB", session.ErrMessageTooLarge)
+	}
 	f.sent = append(f.sent, id)
 	return nil
 }
@@ -42,7 +45,7 @@ func TestSendToSessionEndpointStatus(t *testing.T) {
 	for _, tc := range []struct {
 		id   string
 		want int
-	}{{"s1", http.StatusOK}, {"missing", http.StatusNotFound}, {"boom", http.StatusInternalServerError}} {
+	}{{"s1", http.StatusOK}, {"missing", http.StatusNotFound}, {"large", http.StatusRequestEntityTooLarge}, {"boom", http.StatusInternalServerError}} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest("POST", "/api/sessions/"+tc.id+"/send", strings.NewReader(`{"text":"hi"}`)))
 		if w.Code != tc.want {
