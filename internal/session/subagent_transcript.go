@@ -215,6 +215,17 @@ func checkClaudeTranscriptExists(projectPath, cliSessionID string) error {
 	return fmt.Errorf("no conversation transcript found for CLI session %s (%s); restarting would lose the conversation", cliSessionID, candidates[0])
 }
 
+// checkResumableTranscript returns an error when a Claude session would be
+// spawned with --resume but its CLI transcript no longer exists. In that case
+// the CLI exits 1 with "No conversation found with session ID", so callers
+// should surface this error instead of spawning.
+func checkResumableTranscript(provider Provider, projectPath, cliSessionID string, resume bool) error {
+	if !resume || cliSessionID == "" || provider.Name() != ProviderClaude {
+		return nil
+	}
+	return checkClaudeTranscriptExists(projectPath, cliSessionID)
+}
+
 func transcriptHasConversation(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {

@@ -3,6 +3,7 @@ package session
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -70,5 +71,59 @@ func TestRestart_MissingTranscriptRefusesAndKeepsOldProcess(t *testing.T) {
 			default:
 			}
 		})
+	}
+}
+
+func TestReconnect_MissingTranscriptRefusesAndKeepsOldProcess(t *testing.T) {
+	m, db := newSwitchModelTestManager(t)
+	id := "reconnect-notranscript"
+	insertSwitchModelSession(t, db, id, "claude", "idle", "", 1)
+	if _, err := db.Exec("UPDATE sessions SET cli_session_id = 'cli-3' WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	old := attachFakeHolder(t, m, id, StreamOpts{})
+	rec := newSpawnRecorder(t, m)
+
+	err := m.Reconnect(id)
+	if err == nil || !strings.Contains(err.Error(), "no conversation transcript found") {
+		t.Fatalf("Reconnect err = %v, want missing transcript error", err)
+	}
+	rec.assertNoSpawn()
+	select {
+	case <-old.stopped:
+		t.Fatal("old holder was stopped")
+	default:
+	}
+}
+
+func TestSendKeysAutoRecover_MissingTranscriptReturnsError(t *testing.T) {
+	m, db := newSwitchModelTestManager(t)
+	id := "send-notranscript"
+	insertSwitchModelSession(t, db, id, "claude", "idle", "", 1)
+	if _, err := db.Exec("UPDATE sessions SET cli_session_id = 'cli-4' WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	rec := newSpawnRecorder(t, m)
+
+	err := m.SendKeys(id, "hello")
+	if err == nil || !strings.Contains(err.Error(), "no conversation transcript found") {
+		t.Fatalf("SendKeys err = %v, want missing transcript error", err)
+	}
+	rec.assertNoSpawn()
+}
+
+func TestSendKeysAutoRecover_WithTranscriptResumes(t *testing.T) {
+	m, db := newSwitchModelTestManager(t)
+	id := "send-transcript"
+	insertSwitchModelSession(t, db, id, "claude", "idle", "", 1)
+	if _, err := db.Exec("UPDATE sessions SET cli_session_id = 'cli-5' WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	writeTranscript(t, "/tmp", "cli-5", `{"type":"user","message":{}}`+"\n")
+	rec := newSpawnRecorder(t, m)
+
+	_ = m.SendKeys(id, "hello")
+	if opts := rec.waitSpawn(); !opts.Resume || opts.CLISessionID != "cli-5" {
+		t.Errorf("spawn opts = %+v, want resume of cli-5", opts)
 	}
 }
