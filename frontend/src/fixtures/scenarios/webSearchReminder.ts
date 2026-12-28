@@ -17,7 +17,7 @@ export const webSearchReminderLines = [
           type: "tool_result",
           tool_use_id: "toolu_wsrem_1",
           content:
-            'Web search results for query: "ノーコードツール 料金 2026"\n\nLinks: [{"title":"saas price change survey 2026","url":"https://example.com/saas-price-change-survey-2026"}]\n\n2026年は複数のノーコードツールで料金改定がありました。\n\n\nREMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.',
+            'Web search results for query: "ノーコードツール 料金 2026"\n\nLinks: [{"title":"saas price change survey 2026","url":"https://example.com/saas-price-change-survey-2026"},{"title":"ノーコード料金比較","url":"https://example.org/nocode-pricing"},{"title":"","url":"https://example.net/blog/2026"}]\n\n2026年は複数のノーコードツールで料金改定がありました。\n\n\nREMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.',
         },
       ],
     },

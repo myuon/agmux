@@ -122,4 +122,28 @@ export const toolUseErrorLines = [
       ],
     },
   },
+  {
+    type: "assistant",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "tool_use", id: "toolu_err_6", name: "Monitor", input: { description: "ビルド待ち", command: "tail -f build.log", timeout_ms: 7200000 } },
+      ],
+    },
+  },
+  {
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_err_6",
+          is_error: true,
+          content:
+            '<tool_use_error>InputValidationError: [\n  {\n    "origin": "number",\n    "code": "too_big",\n    "maximum": 3600000,\n    "inclusive": true,\n    "path": [\n      "timeout_ms"\n    ],\n    "message": "timeout_ms must be ≤ 3600000"\n  }\n]</tool_use_error>',
+        },
+      ],
+    },
+  },
 ];

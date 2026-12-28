@@ -30,6 +30,29 @@ describe("stripSubagentHandback", () => {
     );
   });
 
+  it("keeps the API error and a partial-output note when the subagent was cut off", () => {
+    const input = [
+      "  Agent terminated early due to an API error: You've hit your weekly limit (error type rate_limit, HTTP 429)",
+      "  ",
+      "  Everything below is PARTIAL output recovered from the agent before it was cut off. The agent did NOT finish its task — treat these results as incomplete.",
+      "  <tools-used-before-summary>Read</tools-used-before-summary>",
+      "  ",
+      PREAMBLE,
+      "  BSD sed; use python.",
+      "agentId: abc (use SendMessage with to: 'abc')",
+    ].join("\n");
+    expect(stripSubagentHandback(input)).toBe(
+      [
+        "Agent terminated early due to an API error: You've hit your weekly limit (error type rate_limit, HTTP 429)",
+        "(以下はサブエージェントが打ち切られる前の途中までの出力です)",
+        "",
+        "BSD sed; use python.",
+        "",
+        "agentId: abc (use SendMessage with to: 'abc')",
+      ].join("\n"),
+    );
+  });
+
   it("works without the tools-used note or trailers", () => {
     expect(stripSubagentHandback(`${PREAMBLE}\n  done\n    nested`)).toBe("done\n  nested");
   });
