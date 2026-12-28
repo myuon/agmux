@@ -710,6 +710,38 @@ func migrate(db *sql.DB) error {
 	}
 	_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_choice_cards_session ON choice_cards(session_id, created_at)`)
 
+	// Migration: claude_bridge_events (experimental claude_bridge, #1016).
+	// One row per event the Claude CLI mod sent (mod_* columns), with agmux's
+	// own stream-based estimate at receipt (agmux_*) and again a few seconds
+	// later (agmux_*_after, NULL until sampled) to tell lag from real drift.
+	// Times are Unix milliseconds. mod_tokens / mod_percent are NULL when the
+	// CLI had no figure yet (fresh or just-compacted window).
+	if _, err = db.Exec(`
+		CREATE TABLE IF NOT EXISTS claude_bridge_events (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			session_id TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			turn_id TEXT NOT NULL DEFAULT '',
+			mod_at INTEGER NOT NULL DEFAULT 0,
+			received_at INTEGER NOT NULL,
+			mod_tokens INTEGER,
+			mod_window INTEGER,
+			mod_percent INTEGER,
+			mod_context_error TEXT NOT NULL DEFAULT '',
+			duration_ms INTEGER,
+			is_aborted INTEGER,
+			reason TEXT NOT NULL DEFAULT '',
+			agmux_status TEXT NOT NULL DEFAULT '',
+			agmux_context_tokens INTEGER NOT NULL DEFAULT 0,
+			agmux_has_process INTEGER NOT NULL DEFAULT 0,
+			agmux_status_after TEXT,
+			agmux_context_tokens_after INTEGER
+		)
+	`); err != nil {
+		return err
+	}
+	_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_claude_bridge_events_received ON claude_bridge_events(received_at)`)
+
 	return nil
 }
 

@@ -1,0 +1,5 @@
+{
+  "name": "agmux-bridge",
+  "version": "0.1.0",
+  "description": "Reports session/turn lifecycle and context size to agmux (experimental claude_bridge)"
+}

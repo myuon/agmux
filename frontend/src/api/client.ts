@@ -223,6 +223,10 @@ export const api = {
   sendToSession: (id: string, text: string, images?: { data: string; mediaType: string }[]) =>
     request<{ status: string }>(`/sessions/${id}/send`, {
       method: "POST",
+      // Marks a human send from the Web UI (idle_compact uses it to tell a
+      // present user from `agmux session send` / Automation; see
+      // internal/server/idle_compact.go).
+      headers: { "Content-Type": "application/json", "X-Agmux-Client": "web" },
       body: JSON.stringify({ text, ...(images && images.length > 0 ? { images } : {}) }),
     }),
 

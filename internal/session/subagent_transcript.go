@@ -3,6 +3,7 @@ package session
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -191,4 +192,48 @@ func agentToolUseIDs(message json.RawMessage) []string {
 		}
 	}
 	return ids
+}
+
+// checkClaudeTranscriptExists verifies that the Claude CLI transcript that
+// `--resume <cliSessionID>` would load exists and contains conversation lines.
+// It looks in the project's slug directory first, then in any project dir.
+func checkClaudeTranscriptExists(projectPath, cliSessionID string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil // cannot determine; do not block
+	}
+	slug := claudeProjectSlugRe.ReplaceAllString(projectPath, "-")
+	candidates := []string{filepath.Join(home, ".claude", "projects", slug, cliSessionID+".jsonl")}
+	if m, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", cliSessionID+".jsonl")); len(m) > 0 {
+		candidates = append(candidates, m...)
+	}
+	for _, c := range candidates {
+		if transcriptHasConversation(c) {
+			return nil
+		}
+	}
+	return fmt.Errorf("no conversation transcript found for CLI session %s (%s); restarting would lose the conversation", cliSessionID, candidates[0])
+}
+
+func transcriptHasConversation(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(f, 1<<20)
+	for {
+		line, err := r.ReadBytes('\n')
+		if len(line) > 0 {
+			var l struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(line, &l) == nil && (l.Type == "user" || l.Type == "assistant") {
+				return true
+			}
+		}
+		if err != nil {
+			return false
+		}
+	}
 }

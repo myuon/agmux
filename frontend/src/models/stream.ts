@@ -286,6 +286,19 @@ export function cleanCompactSummary(text: string): string {
     .trim();
 }
 
+// Output of a local slash command (e.g. /compact) the CLI replays as a user
+// message: "<local-command-stdout>Compacted </local-command-stdout>". It is not
+// something the user typed, so show it as a system row without the tags.
+export function parseLocalCommandOutput(text: string, command?: string): StreamDisplayItem | null {
+  const m = text.trim().match(/^<local-command-(stdout|stderr)>([\s\S]*)<\/local-command-\1>$/);
+  if (!m) return null;
+  const name = command ? `/${command} ` : "ローカルコマンド";
+  const isErr = m[1] === "stderr";
+  const label = isErr ? `${name}のエラー出力` : `${name}の出力`;
+  const detail = m[2].trim();
+  return { kind: "system_event", eventType: isErr ? "local_command_stderr" : "local_command_stdout", label, detail: detail || undefined };
+}
+
 // Labels a user text block the CLI marked isSynthetic.
 export function parseSyntheticUserText(text: string): StreamDisplayItem {
   const trimmed = text.trim();
@@ -345,6 +358,21 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
       eventType: "compact",
       label: "コンテキストをコンパクション",
       detail: tokens ? `(${tokens})` : undefined,
+    };
+  }
+
+  // agmux が idle_compact（experimental）で /compact を送る直前に記録する行
+  if (subtype === "agmux_idle_compact") {
+    const tokens = typeof raw.context_tokens === "number" && raw.context_tokens > 0
+      ? `${Math.round(raw.context_tokens / 1000)}k tokens`
+      : "";
+    const idle = typeof raw.idle_minutes === "number" ? `${raw.idle_minutes}分間アイドル` : "";
+    const detail = [tokens, idle].filter(Boolean).join("・");
+    return {
+      kind: "system_event",
+      eventType: "idle_compact",
+      label: "ユーザー不在のため、アイドル中に自動コンパクトしました",
+      detail: detail ? `(${detail})` : undefined,
     };
   }
 
@@ -760,10 +788,12 @@ function cleanToolResultText(result: string): string {
     stripWorktreeIsolationHint,
     rewriteToolRejectedMessage,
     stripReadSizeLimitHint,
+    rewriteOversizedResultNote,
     rewriteWebFetchSplitNote,
     rewriteNonUtf8Note,
     rewriteSubagentReportFileBlocked,
     rewriteListAgentsSelfNote,
+    rewriteClaudeDocsViewerHint,
   ];
   return steps.reduce((text, step) => step(text), unwrapped);
 }
@@ -786,6 +816,16 @@ const LIST_AGENTS_SELF_NOTE_RE =
   /^This session is (.+?) — the name other sessions use to message it \(it is not listed below; a message to it would be a message to yourself\)\.(?=\n|$)/;
 export function rewriteListAgentsSelfNote(result: string): string {
   return result.replace(LIST_AGENTS_SELF_NOTE_RE, (_, name: string) => `このセッション: ${name}`);
+}
+
+// The Claude Docs connector appends a long model-facing instruction after the
+// JSON of a doc-creating batch result:
+// "The doc's viewer is at https://claude.ai/artifact/<id> — NOT open for the user yet. Open it NOW, ..."
+// Keep the doc URL, drop the instruction. Only the exact leading wording is matched.
+const CLAUDE_DOCS_VIEWER_HINT_RE =
+  /\n*The doc's viewer is at (https:\/\/claude\.ai\/artifact\/\S+) — NOT open for the user yet\. Open it NOW[\s\S]*$/;
+export function rewriteClaudeDocsViewerHint(result: string): string {
+  return result.replace(CLAUDE_DOCS_VIEWER_HINT_RE, (_, url: string) => `\n\nドキュメント: ${url}`);
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
@@ -829,6 +869,18 @@ export function stripModifiedOnDiskInstruction(result: string): string {
 export function stripReadSizeLimitHint(result: string): string {
   const m = result.match(/^(\s*(?:Error: )?File content \([\d,]+ tokens\) exceeds maximum allowed tokens \([\d,]+\)\.)\s+Use offset and limit[\s\S]*$/);
   return m ? m[1].trim() : result;
+}
+
+// When a tool result (e.g. an MCP tool) is too large, Claude Code replaces it with
+// "Error: result (N characters) exceeds maximum allowed tokens. Output has been saved to <path>."
+// followed by a "Format: ..." line, a "Use jq ..." line and a model-facing
+// "REQUIREMENTS FOR SUMMARIZATION/ANALYSIS/REVIEW:" list. Keep the size and the path,
+// drop the instructions. Only the exact known wording (whole text) is rewritten.
+const OVERSIZED_RESULT_NOTE_RE =
+  /^\s*Error: result \(([\d,]+) characters\) exceeds maximum allowed tokens\. Output has been saved to (\S+?)\.\n(?:Format: [^\n]*\n)?(?:Use jq [^\n]*\n)?REQUIREMENTS FOR SUMMARIZATION\/ANALYSIS\/REVIEW:\n- You MUST read the content from the file at [\s\S]*$/;
+export function rewriteOversizedResultNote(result: string): string {
+  const m = result.match(OVERSIZED_RESULT_NOTE_RE);
+  return m ? `結果が大きすぎるため（${m[1]} 文字）、ファイルに保存されました\n${m[2]}` : result;
 }
 
 // WebFetch results can contain a harness note for the model in the middle of the text, on its own line:
@@ -1422,6 +1474,21 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
           else groups.push({ role: "system", items: sysItems });
         }
         continue;
+      }
+
+      // Replayed output of a local slash command (e.g. /compact): system row, not a user bubble.
+      {
+        const content = entry.message?.content;
+        const texts = typeof content === "string" ? [content] : blocks.filter((b) => b.type === "text" && b.text).map((b) => b.text as string);
+        const command = (entry as { local_command_run?: { command?: unknown } }).local_command_run?.command;
+        const localItems = texts.map((t) => parseLocalCommandOutput(t, typeof command === "string" ? command : undefined));
+        if (localItems.length > 0 && localItems.every((x) => x !== null) && blocks.every((b) => b.type === "text")) {
+          const sysItems = localItems as StreamDisplayItem[];
+          const last = groups[groups.length - 1];
+          if (last && last.role === "system" && last !== compactingGroup) last.items.push(...sysItems);
+          else groups.push({ role: "system", items: sysItems });
+          continue;
+        }
       }
 
       // Only show user text/image content (tool_results are merged into assistant tool_call items)
