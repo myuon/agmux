@@ -224,6 +224,8 @@ const SEND_MESSAGE_MODEL_NOTES: [RegExp, string][] = [
   [/\s*— the peer process may have restarted, so this socket path is stale\. Call ListAgents to get the current address\.\s*$/, ""],
   // Delivered to another session's inbox: keep only the delivery state, not the notice explanation.
   [/\s*\(another Claude session on this machine; in that session's inbox, not yet read by its Claude — a \[Cross-session delivery notice\] follows if that session holds it[^)]*(?:\([^)]*\)[^)]*)*\)\s*$/, " (another session; in its inbox, not yet read)"],
+  // Same, for a uds address: the note follows a semicolon instead of being parenthesized.
+  [/; in that session's inbox, not yet read by its Claude — a \[Cross-session delivery notice\] follows if that session holds it[^\n]*$/, " (another session; in its inbox, not yet read)"],
   // Unknown recipient: drop the ListAgents instruction.
   [/\s*Use ListAgents to see everyone you can message\.\s*$/, ""],
   // A stopped agent could not be resumed: drop the repeated "cannot be resumed" phrase
