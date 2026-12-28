@@ -11,6 +11,7 @@ import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
 import { toolUseErrorLines } from "./toolUseError";
 import { fileToolErrorLines } from "./fileToolError";
 import { toolRejectedLines } from "./toolRejected";
+import { classifierInterruptedLines } from "./classifierInterrupted";
 import { worktreeIsolationLines } from "./worktreeIsolation";
 import { nonUtf8ReadLines } from "./nonUtf8Read";
 import { webFetchSplitNoteLines } from "./webFetchSplitNote";
@@ -257,6 +258,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Tool Rejected",
     description: "ユーザーによるツール実行の拒否（モデル向けの指示を除いて表示）",
     lines: toolRejectedLines,
+  },
+  {
+    id: "classifier-interrupted",
+    type: "stream",
+    label: "Classifier Interrupted",
+    description: "安全性分類器の打ち切りで中断したツール結果（短い日本語で表示）",
+    lines: classifierInterruptedLines,
   },
   {
     id: "system-reminder",
