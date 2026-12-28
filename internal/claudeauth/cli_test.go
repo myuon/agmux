@@ -102,3 +102,43 @@ func TestCLI_SetupTokenRejectedThroughPTY(t *testing.T) {
 	st := waitPhase(t, f, PhaseFailed)
 	assert.Contains(t, st.Message, "That code wasn't accepted")
 }
+
+// session.claude_command often carries session flags; the login flow must run
+// only the executable, not exec the whole string.
+func TestCLI_CommandWithFlags(t *testing.T) {
+	bin := writeFakeClaude(t)
+	cmd := bin + " --dangerously-skip-permissions"
+	ok, err := CLIStatusChecker(cmd)(context.Background())
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	f := NewLoginFlow(CLIStarter(cmd), CLIStatusChecker(cmd), nil)
+	st, err := f.Start(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, PhaseWaitingCode, st.Phase, st.Message)
+	_, err = f.SubmitCode("good")
+	require.NoError(t, err)
+	waitPhase(t, f, PhaseSucceeded)
+}
+
+func TestExecutable(t *testing.T) {
+	assert.Equal(t, "claude", executable(""))
+	assert.Equal(t, "claude", executable("  "))
+	assert.Equal(t, "claude", executable("claude --dangerously-skip-permissions"))
+	assert.Equal(t, "/opt/bin/claude", executable("/opt/bin/claude"))
+}
+
+func TestCLIStatusChecker_ExpiredLogin(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\necho '{\"loggedIn\":true,\"loginExpiresAt\":\"2000-01-01T00:00:00Z\"}'\n"
+	require.NoError(t, os.WriteFile(p, []byte(script), 0o755))
+	ok, err := CLIStatusChecker(p)(context.Background())
+	require.NoError(t, err)
+	assert.False(t, ok, "a login past loginExpiresAt is not a valid login")
+
+	script = "#!/bin/sh\necho '{\"loggedIn\":true,\"loginExpiresAt\":\"2999-01-01T00:00:00Z\"}'\n"
+	require.NoError(t, os.WriteFile(p, []byte(script), 0o755))
+	ok, err = CLIStatusChecker(p)(context.Background())
+	require.NoError(t, err)
+	assert.True(t, ok)
+}

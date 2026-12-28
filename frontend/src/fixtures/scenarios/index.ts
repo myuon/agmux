@@ -4,27 +4,36 @@ import { escalationLines } from "./escalation";
 import { agentSubtaskLines } from "./agentSubtask";
 import { normalConversationLines } from "./normalConversation";
 import { compactionLines } from "./compaction";
+import { idleCompactLines } from "./idleCompact";
+import { compactionFailedLines } from "./compactionFailed";
 import { multipleRunningTasksLines } from "./multipleRunningTasks";
 import { apiRetryLines, apiRetryResolvedLines, apiRetryNoResponseLines } from "./apiRetry";
 import { resultEventSuccessLines, resultEventErrorLines } from "./resultEvent";
+import { abortedResultLines } from "./abortedResult";
 import { toolUseErrorLines } from "./toolUseError";
+import { fileToolErrorLines } from "./fileToolError";
 import { toolRejectedLines } from "./toolRejected";
+import { classifierInterruptedLines } from "./classifierInterrupted";
 import { worktreeIsolationLines } from "./worktreeIsolation";
 import { nonUtf8ReadLines } from "./nonUtf8Read";
 import { webFetchSplitNoteLines } from "./webFetchSplitNote";
 import { readSizeLimitLines } from "./readSizeLimit";
+import { oversizedResultLines } from "./oversizedResult";
 import { toolResultTextBlocksLines } from "./toolResultTextBlocks";
 import { modifiedOnDiskNoteLines } from "./modifiedOnDiskNote";
 import { webFetchNoticeLines } from "./webFetchNotice";
 import { taskSummaryHarnessNoteLines } from "./taskSummaryHarnessNote";
+import { agentTerminatedEarlyLines } from "./agentTerminatedEarly";
 import { monitorLines } from "./monitor";
 import { scheduleWakeupLines } from "./scheduleWakeup";
 import { taskStopLines } from "./taskStop";
 import { writeAliasLines } from "./writeAlias";
 import { webFetchNoteLines } from "./webFetchNote";
 import { staleReadHintLines } from "./staleReadHint";
+import { mediaRemovedApiErrorLines } from "./mediaRemovedApiError";
 import { continuePromptLines } from "./continuePrompt";
 import { fileStateNoteLines } from "./fileStateNote";
+import { bashNoOutputLines } from "./bashNoOutput";
 import { webSearchReminderLines } from "./webSearchReminder";
 import { fetchedWebContentLines } from "./fetchedWebContent";
 import { systemReminderLines } from "./systemReminder";
@@ -119,6 +128,20 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: compactionLines,
   },
   {
+    id: "idle-compact",
+    type: "stream",
+    label: "Idle Compact",
+    description: "agmux が自動で送った /compact と、ユーザーが入力した /compact",
+    lines: idleCompactLines,
+  },
+  {
+    id: "compaction-failed",
+    type: "stream",
+    label: "Compaction (Failed)",
+    description: "アイドル中の自動コンパクトが利用上限で失敗した状態",
+    lines: compactionFailedLines,
+  },
+  {
     id: "normal-conversation",
     type: "stream",
     label: "Normal Conversation",
@@ -200,7 +223,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "persisted-output",
     type: "stream",
     label: "Persisted Output",
-    description: "<persisted-output> で包まれた大きなツール出力（タグを除いて表示）",
+    description: "<persisted-output> で包まれた大きなツール出力（タグを除き、見出しを短くして表示、古いメモの注記は「（N日前のメモ）」に置き換え）",
     lines: persistedOutputLines,
   },
   {
@@ -225,11 +248,25 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: sendMessageResultsLines,
   },
   {
+    id: "aborted-result",
+    type: "stream",
+    label: "Aborted Result",
+    description: "中断・エラーで終わった result（中断時は CLI の内部診断 [ede_diagnostic] の行を除いて表示）",
+    lines: abortedResultLines,
+  },
+  {
     id: "tool-use-error",
     type: "stream",
     label: "Tool Use Error",
-    description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示）",
+    description: "<tool_use_error> で包まれたツールエラー結果（タグを除いて表示、古いメモの注記は「（N日前のメモ）」に置き換え）",
     lines: toolUseErrorLines,
+  },
+  {
+    id: "file-tool-error",
+    type: "stream",
+    label: "File Tool Error",
+    description: "Edit / Read のエラー結果（モデル向けの指示を除いて表示）",
+    lines: fileToolErrorLines,
   },
   {
     id: "tool-rejected",
@@ -239,10 +276,17 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: toolRejectedLines,
   },
   {
+    id: "classifier-interrupted",
+    type: "stream",
+    label: "Classifier Interrupted",
+    description: "安全性分類器の打ち切りで中断したツール結果（短い日本語で表示）",
+    lines: classifierInterruptedLines,
+  },
+  {
     id: "system-reminder",
     type: "stream",
     label: "System Reminder",
-    description: "<system-reminder> の注記付きツール結果とシステム挿入メッセージ（タグを除いて表示）",
+    description: "<system-reminder> の注記付きツール結果とシステム挿入メッセージ（タグを除いて表示、古いメモの注記は「（N日前のメモ）」に置き換え）",
     lines: systemReminderLines,
   },
   {
@@ -263,7 +307,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "web-search-reminder",
     type: "stream",
     label: "WebSearch Reminder",
-    description: "末尾に REMINDER 文が付いた WebSearch 結果（REMINDER 文を除いて表示）",
+    description: "末尾に REMINDER 文が付いた WebSearch 結果（REMINDER 文を除き、Links の JSON をタイトルと URL の一覧で表示）",
     lines: webSearchReminderLines,
   },
   {
@@ -274,11 +318,25 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: fileStateNoteLines,
   },
   {
+    id: "bash-no-output",
+    type: "stream",
+    label: "Bash No Output",
+    description: "出力のない Bash の結果（Bash completed with no output）を「（出力なし）」と表示",
+    lines: bashNoOutputLines,
+  },
+  {
     id: "stale-read-hint",
     type: "stream",
     label: "Stale Read Hint",
     description: "Bash 結果末尾の「This command modified N file(s) you've previously read」注記（表示しない）",
     lines: staleReadHintLines,
+  },
+  {
+    id: "media-removed-api-error",
+    type: "stream",
+    label: "Media Removed API Error",
+    description: "画像を処理できず取り除いた API Error（末尾のモデル向け指示を除いて表示）",
+    lines: mediaRemovedApiErrorLines,
   },
   {
     id: "web-fetch-note",
@@ -291,7 +349,7 @@ export const scenarioPresets: ScenarioPreset[] = [
     id: "write-alias",
     type: "stream",
     label: "Write (path/file_text)",
-    description: "Write が path / file_text エイリアスで呼ばれてもファイル名と本文を表示する",
+    description: "Write が path / file_text エイリアスで呼ばれてもファイル名と本文を表示し、結果末尾のモデル向け注記を隠す",
     lines: writeAliasLines,
   },
   {
@@ -330,6 +388,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     lines: taskSummaryHarnessNoteLines,
   },
   {
+    id: "agent-terminated-early",
+    type: "stream",
+    label: "Agent Terminated Early",
+    description: "API エラーで打ち切られたサブエージェントの hand-back からフレームを外し、エラーと途中までの出力である旨を残す",
+    lines: agentTerminatedEarlyLines,
+  },
+  {
     id: "modified-on-disk-note",
     type: "stream",
     label: "Modified On Disk Note",
@@ -349,6 +414,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Read size limit",
     description: "Read のサイズ超過エラー（モデル向けの指示を除いて表示）",
     lines: readSizeLimitLines,
+  },
+  {
+    id: "oversized-result",
+    type: "stream",
+    label: "Oversized tool result",
+    description: "MCP の結果が大きすぎてファイルに保存されたときの通知（モデル向けの指示を除いて表示）",
+    lines: oversizedResultLines,
   },
   {
     id: "worktree-isolation",

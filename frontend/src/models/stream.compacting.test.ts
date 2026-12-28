@@ -31,4 +31,27 @@ describe("compaction status events", () => {
       eventTypes([compacting(0), compacting(10), done, boundary, compacting(0), compacting(10)]),
     ).toEqual(["compact", "compacting"]);
   });
+
+  it("replaces the compacting row with the reason when compaction fails", () => {
+    const failed = {
+      type: "system",
+      subtype: "status",
+      status: null,
+      compact_result: "failed",
+      compact_error: "Error during compaction: You've hit your weekly limit · resets Dec 13 at 12am (Asia/Tokyo)",
+    };
+    const items = mergeStreamEntries(asEntries([compacting(0), failed])).flatMap((g) => g.items);
+    expect(items).toEqual([
+      {
+        kind: "system_event",
+        eventType: "compact_failed",
+        label: "コンパクションに失敗しました",
+        detail: "You've hit your weekly limit · resets Dec 13 at 12am (Asia/Tokyo)",
+      },
+    ]);
+  });
+
+  it("shows a failed compaction without an error message", () => {
+    expect(eventTypes([compacting(0), { type: "system", subtype: "status", status: null, compact_result: "failed" }])).toEqual(["compact_failed"]);
+  });
 });
