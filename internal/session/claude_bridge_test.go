@@ -1,6 +1,7 @@
 package session
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -16,8 +17,19 @@ func envValue(env []string, key string) (string, int) {
 	return val, n
 }
 
+// unsetEnv removes key from the process environment for the duration of the
+// test. t.Setenv alone would leave "KEY=" behind, and tests run inside an
+// agmux-managed session inherit AGMUX_BRIDGE_* from the parent.
+func unsetEnv(t *testing.T, key string) {
+	t.Helper()
+	t.Setenv(key, "") // registers restore of the original value
+	os.Unsetenv(key)
+}
+
 func TestClaudeBridgeEnv_NoSourceOrOffLeavesEnv(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_PLUGIN_DIRS", "/inherited")
+	unsetEnv(t, "AGMUX_BRIDGE_URL")
+	unsetEnv(t, "AGMUX_BRIDGE_TOKEN")
 	SetClaudeBridgeEnvSource(nil)
 	cmd := NewClaudeProvider("", "").BuildStreamCommand(StreamOpts{SessionID: "s1", ProjectPath: "/tmp"})
 	if v, _ := envValue(cmd.Env, "CLAUDE_CODE_PLUGIN_DIRS"); v != "/inherited" {

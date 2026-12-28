@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/creack/pty"
 )
@@ -22,10 +23,19 @@ func CLISetupTokenStarter(claudeCommand string) Starter {
 	return cliStarter(claudeCommand, "setup-token")
 }
 
-func cliStarter(claudeCommand string, args ...string) Starter {
-	if claudeCommand == "" {
-		claudeCommand = "claude"
+// executable returns the program part of the configured claude command.
+// session.claude_command may carry session flags (e.g.
+// "claude --dangerously-skip-permissions"); those are for sessions, not for
+// `auth` / `setup-token`, and exec must not treat the whole string as a path.
+func executable(claudeCommand string) string {
+	if f := strings.Fields(claudeCommand); len(f) > 0 {
+		return f[0]
 	}
+	return "claude"
+}
+
+func cliStarter(claudeCommand string, args ...string) Starter {
+	claudeCommand = executable(claudeCommand)
 	return func() (Process, error) {
 		cmd := exec.Command(claudeCommand, args...)
 		cmd.Env = loginEnv()
@@ -81,22 +91,25 @@ func (p *ptyProcess) Kill() error {
 
 // CLIStatusChecker returns a StatusChecker based on `claude auth status --json`.
 func CLIStatusChecker(claudeCommand string) StatusChecker {
-	if claudeCommand == "" {
-		claudeCommand = "claude"
-	}
+	claudeCommand = executable(claudeCommand)
 	return func(ctx context.Context) (bool, error) {
 		cmd := exec.CommandContext(ctx, claudeCommand, "auth", "status", "--json")
 		cmd.Env = loginEnv()
 		out, err := cmd.Output()
 		// `auth status` exits non-zero when logged out; the JSON still says so.
 		var st struct {
-			LoggedIn bool `json:"loggedIn"`
+			LoggedIn       bool      `json:"loggedIn"`
+			LoginExpiresAt time.Time `json:"loginExpiresAt"`
 		}
 		if jerr := json.Unmarshal(out, &st); jerr != nil {
 			if err != nil {
 				return false, err
 			}
 			return false, jerr
+		}
+		// A login past its time limit still reads loggedIn: true.
+		if !st.LoginExpiresAt.IsZero() && !st.LoginExpiresAt.After(time.Now()) {
+			return false, nil
 		}
 		return st.LoggedIn, nil
 	}
