@@ -853,6 +853,7 @@ function cleanToolResultText(result: string): string {
     stripWorktreeIsolationHint,
     rewriteToolRejectedMessage,
     stripReadSizeLimitHint,
+    stripImageResizeHint,
     stripFileNotExistCwdNote,
     rewriteOversizedResultNote,
     rewriteWebFetchSplitNote,
@@ -985,6 +986,16 @@ const OVERSIZED_RESULT_NOTE_RE =
 export function rewriteOversizedResultNote(result: string): string {
   const m = result.match(OVERSIZED_RESULT_NOTE_RE);
   return m ? `結果が大きすぎるため（${m[1]} 文字）、ファイルに保存されました\n${m[2]}` : result;
+}
+
+// The Read tool's image-resize error appends model-facing instructions
+// ("If it is still being written, read it again later. If not, get a new copy.").
+// Keep the reason, drop the instructions. Only the exact known wording is rewritten.
+export function stripImageResizeHint(result: string): string {
+  const m = result.match(
+    /^(\s*(?:Error: )?Unable to resize image — [^\n]*?\.)\s+If it is still being written, read it again later\. If not, get a new copy\.\s*$/,
+  );
+  return m ? m[1].trim() : result;
 }
 
 // WebFetch results can contain a harness note for the model in the middle of the text, on its own line:
