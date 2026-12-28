@@ -15,6 +15,7 @@ func TestRequestSecretOutcomes(t *testing.T) {
 	}{
 		{"saved", `{"response":"secret_saved","timed_out":false}`, "OPENAI_API_KEY を保存しました（agmux secret exec --env OPENAI_API_KEY -- <cmd> で利用できます）", "[CANCELLED]"},
 		{"cancelled", `{"response":"secret_cancelled","timed_out":false}`, "[CANCELLED]", "保存しました"},
+		{"cancelled with message", `{"response":"secret_cancelled:別のキーを使って","timed_out":false}`, "次のメッセージを残しました: 別のキーを使って", "保存しました"},
 		{"timeout", `{"response":"auto","timed_out":true}`, "[TIMED OUT]", "保存しました"},
 		{"unknown", `{"response":"something else","timed_out":false}`, "[UNKNOWN]", "something else"},
 	}
