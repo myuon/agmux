@@ -1,4 +1,4 @@
-// WebFetch result truncated at 100000 chars, ending with Claude Code's model-facing note (based on real stream data)
+// WebFetch result truncated at 100000 chars, starting with the source note and ending with Claude Code's model-facing note (based on real stream data)
 export const webFetchNoteLines = [
   { type: "user", message: { role: "user", content: "この論文の数値をまとめて" } },
   {
@@ -17,7 +17,7 @@ export const webFetchNoteLines = [
           type: "tool_result",
           tool_use_id: "toolu_wfnote_1",
           content:
-            "**Numeric summary**\n\n| Asset | Sharpe |\n|---|---|\n| BTC | 1.80 |\n| ETH | 2.55 |\n\n[WebFetch note: this page's text is 126998 characters long and the answer above covers only characters 0 to 100000; the final 26998 were not read — to read on, call WebFetch again with the same url and offset: 100000.]",
+            "[WebFetch note: this answer is from https://example.com/paper]\n\n**Numeric summary**\n\n| Asset | Sharpe |\n|---|---|\n| BTC | 1.80 |\n| ETH | 2.55 |\n\n[WebFetch note: this page's text is 126998 characters long and the answer above covers only characters 0 to 100000; the final 26998 were not read — to read on, call WebFetch again with the same url and offset: 100000.]",
         },
       ],
     },

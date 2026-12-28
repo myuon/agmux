@@ -19,6 +19,14 @@ describe("stripReadSizeLimitHint", () => {
     ).toBe("File content (30000 tokens) exceeds maximum allowed tokens (25000).");
   });
 
+  it("strips the offset variant that suggests a limit", () => {
+    expect(
+      stripReadSizeLimitHint(
+        "File content (66141 tokens) exceeds maximum allowed tokens (50000). That count is for the range asked for. With this offset, set limit to 136 or less, or search for specific content. To read it anyway, up to what still fits in your context, call Read again with allow_large: true — only if you genuinely need all of it or the user asked for the whole file.",
+      ),
+    ).toBe("File content (66141 tokens) exceeds maximum allowed tokens (50000).（指定した範囲での数）");
+  });
+
   it("leaves other text unchanged", () => {
     expect(stripReadSizeLimitHint("ok")).toBe("ok");
     expect(stripReadSizeLimitHint("File content (1 tokens) exceeds maximum allowed tokens (0).")).toBe(
