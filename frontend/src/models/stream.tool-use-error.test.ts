@@ -63,6 +63,47 @@ describe("stripToolUseErrorTag", () => {
     expect(stripToolUseErrorTag(other)).toBe(`${head}Something else the reader should see.`);
   });
 
+  const REPLACE_ALL_HINT =
+    " To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.";
+  const NOTE_FACT =
+    "(note: Edit also tried swapping \\uXXXX escapes and their characters; neither form matched, so the mismatch is likely elsewhere in old_string.";
+
+  it.each([
+    [
+      "modified since read",
+      "File has been modified since read, either by the user or by a linter. Read it again before attempting to write it.",
+      "File has been modified since read, either by the user or by a linter.",
+    ],
+    [
+      "content changed",
+      "File content has changed since it was last read. This commonly happens when a linter or formatter run via Bash rewrites the file. Call Read on this file to refresh, then retry the edit.",
+      "File content has changed since it was last read. This commonly happens when a linter or formatter run via Bash rewrites the file.",
+    ],
+    ["not read yet", "File has not been read yet. Read it first before writing to it.", "File has not been read yet."],
+    [
+      "multiple matches",
+      `Found 2 matches of the string to replace, but replace_all is false.${REPLACE_ALL_HINT}\nString: \t\tfoo,\n\t})`,
+      "Found 2 matches of the string to replace, but replace_all is false.\nString: \t\tfoo,\n\t})",
+    ],
+    [
+      "string not found",
+      `String to replace not found in file.\nString: <div>\n</div>\n${NOTE_FACT} Re-read the file and copy the exact surrounding text.)`,
+      `String to replace not found in file.\nString: <div>\n</div>\n${NOTE_FACT})`,
+    ],
+    [
+      "binary file",
+      "This tool cannot read binary files. The file appears to be a binary .mp4 file. Use a skill for this file type if one is available, or a shell command or script that can read the format.",
+      "This tool cannot read binary files. The file appears to be a binary .mp4 file.",
+    ],
+  ])("drops the model-facing instruction from Edit/Write/Read errors: %s", (_name, raw, expected) => {
+    expect(stripToolUseErrorTag(`<tool_use_error>${raw}</tool_use_error>`)).toBe(expected);
+  });
+
+  it("keeps the same wording when it is part of the echoed string", () => {
+    const text = `String to replace not found in file.\nString: but replace_all is false.${REPLACE_ALL_HINT}\nFile has not been read yet. Read it first before writing to it.`;
+    expect(stripToolUseErrorTag(`<tool_use_error>${text}</tool_use_error>`)).toBe(text);
+  });
+
   it("leaves text without the wrapping tag unchanged", () => {
     expect(stripToolUseErrorTag("ok")).toBe("ok");
     expect(stripToolUseErrorTag("prefix <tool_use_error>x</tool_use_error>")).toBe("prefix <tool_use_error>x</tool_use_error>");
