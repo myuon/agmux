@@ -654,7 +654,7 @@ function isProviderCoLocatedTools(provider?: string): boolean {
 // (e.g. "No such tool available", blocked commands). Show only the inner text.
 export function stripToolUseErrorTag(result: string): string {
   const m = result.match(/^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/);
-  return m ? stripFileToolErrorHint(stripNoSuchToolGuidance(stripUnloadedToolSchemaNote(shortenUnparsableJsonInputError(m[1])))) : result;
+  return m ? formatInputValidationIssues(stripFileToolErrorHint(stripNoSuchToolGuidance(stripUnloadedToolSchemaNote(shortenUnparsableJsonInputError(m[1]))))) : result;
 }
 
 // Edit / Write / Read errors state what went wrong and then tell the model what to do next
@@ -672,6 +672,43 @@ const FILE_TOOL_ERROR_HINT_RES = [
 ];
 function stripFileToolErrorHint(text: string): string {
   return FILE_TOOL_ERROR_HINT_RES.reduce((t, re) => t.replace(re, "$1"), text);
+}
+
+// Some input validation errors carry the raw Zod issue array as pretty-printed JSON.
+// Show one "path: message" line per issue. JSON strings cannot contain raw newlines, so
+// the first "]" at the start of a line closes the array; any text after it is kept.
+// Anything that is not a plain list of issues is left as is.
+const INPUT_VALIDATION_ISSUES_RE = /^InputValidationError: (\[\n[\s\S]*?\n\])(?=\s*$|\n\n)([\s\S]*)$/;
+function formatInputValidationIssues(text: string): string {
+  const m = text.match(INPUT_VALIDATION_ISSUES_RE);
+  if (!m) return text;
+  let issues: unknown;
+  try {
+    issues = JSON.parse(m[1]);
+  } catch {
+    return text;
+  }
+  if (!Array.isArray(issues) || issues.length === 0) return text;
+  const lines: string[] = [];
+  for (const issue of issues) {
+    const line = formatInputValidationIssue(issue);
+    if (line === undefined) return text;
+    lines.push(line);
+  }
+  return `InputValidationError:\n${lines.join("\n")}${m[2]}`;
+}
+
+function formatInputValidationIssue(issue: unknown): string | undefined {
+  if (typeof issue !== "object" || issue === null) return undefined;
+  const { code, path, message, keys } = issue as Record<string, unknown>;
+  // Union issues keep their real causes in nested errors, which one line would lose.
+  if (code === "invalid_union") return undefined;
+  if (typeof message !== "string" || !message || !Array.isArray(path)) return undefined;
+  const missingKeys = Array.isArray(keys) ? keys.filter((k) => !message.includes(String(k))) : [];
+  const detail = missingKeys.length > 0 ? `${message} (${missingKeys.join(", ")})` : message;
+  const name = path.join(".");
+  // Custom messages may already start with the field name ("timeout_ms must be ≤ 3600000").
+  return !name || message.startsWith(`${name} `) ? detail : `${name}: ${detail}`;
 }
 
 // When the tool input cannot be parsed as JSON, Claude Code echoes the raw input
