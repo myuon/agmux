@@ -859,6 +859,7 @@ function cleanToolResultText(result: string): string {
     rewriteNonUtf8Note,
     rewriteSubagentReportFileBlocked,
     rewriteListAgentsSelfNote,
+    rewriteClaudeDocsStagedWithErrors,
     rewriteNoOutputPlaceholder,
     stripAgmuxToolResultHints,
     rewriteClaudeDocsViewerHint,
@@ -894,6 +895,19 @@ export function rewriteListAgentsSelfNote(result: string): string {
   return result.replace(LIST_AGENTS_SELF_NOTE_RE, (_, name: string) => `このセッション: ${name}`);
 }
 
+// When a widget does not compile, the Claude Docs connector appends a line after the ack JSON:
+// "⚠ [batch member N: ]staged-with-errors: the code did not compile — it landed in the draft only,
+// and the published widget (if any) is unchanged. Fix the report.diagnostics in this ack ..."
+// Keep the fact, drop the re-send instructions. Only lines with this exact wording are rewritten.
+const CLAUDE_DOCS_STAGED_WITH_ERRORS_RE =
+  /^⚠ (batch member \d+: )?staged-with-errors: the code did not compile — it landed in the draft only, and the published widget \(if any\) is unchanged\. Fix the report\.diagnostics in this ack [^\n]*$/gm;
+export function rewriteClaudeDocsStagedWithErrors(result: string): string {
+  return result.replace(
+    CLAUDE_DOCS_STAGED_WITH_ERRORS_RE,
+    (_, member: string | undefined) =>
+      `⚠ ${member ?? ""}コンパイルできず、下書きにだけ保存されました（公開済みのウィジェットは変更なし）`,
+  );
+}
 // The Claude Docs connector appends a long model-facing instruction after the
 // JSON of a doc-creating batch result:
 // "The doc's viewer is at https://claude.ai/artifact/<id> — NOT open for the user yet. Open it NOW, ..."
