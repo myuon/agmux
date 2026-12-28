@@ -228,3 +228,15 @@ func TestPrepareAgentCDP(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentCDPRejectsCrossOriginBeforeRelaunch(t *testing.T) {
+	rb := &fakeRB{hasTab: map[string]bool{"s1": true}}
+	w := do(newRBHandler(false, rb), "GET", "/api/remote-browser/agent-cdp/s1", "127.0.0.1:1",
+		map[string]string{"Origin": "https://evil.example"})
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("code = %d, want 403", w.Code)
+	}
+	if rb.agentTabCalls != 0 || rb.running {
+		t.Errorf("AgentTab calls=%d running=%v, want no relaunch", rb.agentTabCalls, rb.running)
+	}
+}

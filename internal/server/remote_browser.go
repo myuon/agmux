@@ -189,6 +189,17 @@ func (s *Server) remoteBrowserAgentCDP(w http.ResponseWriter, r *http.Request) {
 	if !s.remoteBrowserReady(w) {
 		return
 	}
+	// CLI clients send no Origin; a browser page (any Origin that is not
+	// same-site) must not reach the logged-in Chrome through here. Checked
+	// before prepareAgentCDP so such a page cannot relaunch Chrome either.
+	originOK := func(r *http.Request) bool {
+		origin := r.Header.Get("Origin")
+		return origin == "" || s.originAllowed(r, origin)
+	}
+	if !originOK(r) {
+		writeError(w, http.StatusForbidden, "origin not allowed")
+		return
+	}
 	id := chi.URLParam(r, "sessionID")
 	if _, err := s.sessions.Get(id); err != nil {
 		writeError(w, http.StatusNotFound, "session not found")
@@ -203,12 +214,7 @@ func (s *Server) remoteBrowserAgentCDP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	up := websocket.Upgrader{
-		// CLI clients send no Origin; a browser page (any Origin that is not
-		// same-site) must not reach the logged-in Chrome through here.
-		CheckOrigin: func(r *http.Request) bool {
-			origin := r.Header.Get("Origin")
-			return origin == "" || s.originAllowed(r, origin)
-		},
+		CheckOrigin:     originOK,
 		ReadBufferSize:  32 * 1024,
 		WriteBufferSize: 32 * 1024,
 	}
