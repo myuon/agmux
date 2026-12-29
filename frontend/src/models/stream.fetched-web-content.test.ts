@@ -19,6 +19,14 @@ describe("stripFetchedWebContentTag", () => {
     expect(stripFetchedWebContentTag(withNote)).toBe("Fetched https://example.com/b (HTTP 200 OK, text/html, 10 characters).\nhello");
   });
 
+  it.each(["", " from character 39958"])("drops the read-on hint from the status line and keeps the unread count (%s)", (from) => {
+    const status = `Fetched https://example.com/c (HTTP 200 OK, text/html, 168340 characters, truncated to the first 39956${from}, then a model-extracted summary of the rest; the final 28384 characters were not read`;
+    const hint = " — to read on, call WebFetch again with the same url and offset: 139956";
+    expect(stripFetchedWebContentTag(`${status}${hint}).\n<fetched-web-content>\nbody${hint}).\n</fetched-web-content>`)).toBe(
+      `${status}).\nbody${hint}).`,
+    );
+  });
+
   it("returns only the status line for an empty body", () => {
     expect(stripFetchedWebContentTag("Fetched https://x (HTTP 200 OK, text/html, 0 characters).\n<fetched-web-content>\n\n</fetched-web-content>")).toBe(
       "Fetched https://x (HTTP 200 OK, text/html, 0 characters).",
