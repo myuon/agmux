@@ -279,13 +279,17 @@ export const HIDDEN_SYSTEM_SUBTYPES = new Set([
 
 // Removes the parts of a compaction summary that are meant for the model, not
 // the reader: the <tools-used-before-summary> list (optionally wrapped in
-// <system-reminder>) and the trailing "Continue the conversation ..." /
-// "The messages after this summary ..." instructions.
+// <system-reminder>) and the trailing "If you need specific details ... read
+// the full transcript at: <local path>" / "Continue the conversation ..." /
+// "The messages after this summary ..." instructions. The transcript line is
+// removed only at the very end, so a summary that quotes it keeps the quote.
 export function cleanCompactSummary(text: string): string {
   return text
     .replace(/(?:<system-reminder>\s*)?<tools-used-before-summary>[\s\S]*?<\/tools-used-before-summary>(?:\s*<\/system-reminder>)?\n?/g, "")
     .replace(/^Continue the conversation from where it left off without asking the user any further questions\.[^\n]*\n?/m, "")
     .replace(/^The messages after this summary are the most recent messages from before compaction[^\n]*\n?/m, "")
+    .trimEnd()
+    .replace(/(?:^|\n)If you need specific details from before compaction[^\n]*read the full transcript at: [^\n]*$/, "")
     .trim();
 }
 
