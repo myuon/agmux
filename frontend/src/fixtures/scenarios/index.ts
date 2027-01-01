@@ -41,6 +41,7 @@ import { peerMessageLines } from "./peerMessage";
 import { sendMessageFailureLines } from "./sendMessageFailure";
 import { sendMessageResultsLines } from "./sendMessageResults";
 import { persistedOutputLines } from "./persistedOutput";
+import { modelRefusalFallbackLines } from "./modelRefusalFallback";
 import { mockSessions } from "./sessionListScenarios";
 import type { Session } from "../../types/session";
 
@@ -225,6 +226,13 @@ export const scenarioPresets: ScenarioPreset[] = [
     label: "Persisted Output",
     description: "<persisted-output> で包まれた大きなツール出力（タグを除き、見出しを短くして表示、古いメモの注記は「（N日前のメモ）」に置き換え）",
     lines: persistedOutputLines,
+  },
+  {
+    id: "model-refusal-fallback",
+    type: "stream",
+    label: "Model Refusal Fallback",
+    description: "モデルに拒否され、別のモデルに切り替わった場合",
+    lines: modelRefusalFallbackLines,
   },
   {
     id: "peer-message",

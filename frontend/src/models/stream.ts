@@ -500,6 +500,27 @@ function parseSystemEvent(entry: StreamEntry): StreamDisplayItem | null {
     };
   }
 
+  // The safety classifiers refused the request and the CLI retried it with
+  // another model. The partial reply of the original model is retracted, but its
+  // lines stay in the stream just above this event, so say so in the detail.
+  if (subtype === "model_refusal_fallback") {
+    const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    const from = str(raw.original_model);
+    const to = str(raw.fallback_model);
+    const models = from && to ? ` (${from} → ${to})` : to ? ` (→ ${to})` : "";
+    const retracted = Array.isArray(raw.retracted_message_uuids) && raw.retracted_message_uuids.length > 0;
+    const detail = [
+      retracted ? "切り替え前のモデルによる途中までの応答は撤回されました。" : "",
+      str(raw.api_refusal_explanation),
+    ].filter(Boolean).join("\n");
+    return {
+      kind: "system_event",
+      eventType: "model_refusal_fallback",
+      label: `⚠ モデルに拒否されたため、別のモデルに切り替えました${models}`,
+      detail: detail || undefined,
+    };
+  }
+
   if (subtype === "task_notification") {
     const status = typeof raw.status === "string" ? raw.status : "";
     const summary = stripHarnessNote((raw.summary as string) || "");
