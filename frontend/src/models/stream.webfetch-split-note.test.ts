@@ -26,6 +26,11 @@ describe("rewriteWebFetchSplitNote", () => {
     expect(rewriteWebFetchSplitNote(`before\n\n${note}\nsummary`)).toBe(`before\n\n${marker}\nsummary`);
   });
 
+  it("replaces the note that mentions the same offset", () => {
+    const note = NOTE.replace("this URL returns", "this URL at the same offset returns").replace(/\.\]$/, `${UNREAD}.]`);
+    expect(rewriteWebFetchSplitNote(`before\n\n${note}\nsummary`)).toBe(`before\n\n${UNREAD_MARKER}\nsummary`);
+  });
+
   it("leaves other text unchanged", () => {
     const text = "plain [bracket] text";
     expect(rewriteWebFetchSplitNote(text)).toBe(text);

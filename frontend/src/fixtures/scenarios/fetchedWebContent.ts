@@ -40,6 +40,12 @@ export const fetchedWebContentLines = [
           name: "WebFetch",
           input: { url: "https://example.com/papers/bridge.pdf", prompt: "著者と結論を教えて" },
         },
+        {
+          type: "tool_use",
+          id: "toolu_fwc_5",
+          name: "WebFetch",
+          input: { url: "https://example.com/papers/long.html", prompt: "手法を要約して" },
+        },
       ],
     },
   },
@@ -69,6 +75,12 @@ export const fetchedWebContentLines = [
           tool_use_id: "toolu_fwc_4",
           content:
             "I can't find the requested information in the content you provided. It appears to be a raw, compressed PDF file, so I can't read the title or authors.\n\n[Binary content (application/pdf, 672.6KB) also saved to /Users/me/.claude/projects/-Users-me-project/00000000-0000-0000-0000-000000000000/tool-results/webfetch-1796223812468-abc123.pdf]",
+        },
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_fwc_5",
+          content:
+            "Fetched https://example.com/papers/long.html from a non-preapproved source (HTTP 200 OK, text/html, 168340 characters, truncated to the first 39956, then a model-extracted summary of the rest; the final 28384 characters were not read — to read on, call WebFetch again with the same url and offset: 139956).\n<fetched-web-content>\n# Long Paper\n\n本文の冒頭部分です。\n\n[The verbatim page text stops here, 39956 of 168340 characters in; re-fetching this URL at the same offset returns the same split. What follows is a model-extracted summary, for your request, of the remaining 128384 characters (its final 28384 characters were not read at all).]\n\n- 残りの部分の要約\n</fetched-web-content>",
         },
       ],
     },
