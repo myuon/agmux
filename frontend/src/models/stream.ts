@@ -342,6 +342,10 @@ export function parseSyntheticUserText(text: string): StreamDisplayItem {
   if (mcpFailed) {
     return { kind: "system_event", eventType: "mcp_connect_failed", label: "MCP サーバーに接続できませんでした", detail: mcpFailed[1] };
   }
+  // The rest of the notice tells the model which subagent to use. Exact wording only; anything else keeps its text.
+  if (body === 'WebFetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead.') {
+    return { kind: "system_event", eventType: "tool_not_available", label: "WebFetch を直接使えないため、サブエージェント（web-fetch）を使うよう案内しました" };
+  }
   return { kind: "system_event", eventType: "synthetic_user_text", label: "システムが追加したメッセージ", detail: body || undefined };
 }
 
