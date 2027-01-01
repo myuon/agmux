@@ -1009,11 +1009,13 @@ export function rewriteClaudeDocsStagedWithErrors(result: string): string {
 // The Claude Docs connector appends a long model-facing instruction after the
 // JSON of a doc-creating batch result:
 // "The doc's viewer is at https://claude.ai/artifact/<id> — NOT open for the user yet. Open it NOW, ..."
-// Keep the doc URL, drop the instruction. Only the exact leading wording is matched.
+// Keep the doc URL, drop the instruction. The result must start with the one-line ack JSON
+// (optionally followed by "⚠ ..." lines) directly before the hint, so that files or logs
+// quoting the same wording (Read, Bash, ...) are not cut off.
 const CLAUDE_DOCS_VIEWER_HINT_RE =
-  /\n*The doc's viewer is at (https:\/\/claude\.ai\/artifact\/\S+) — NOT open for the user yet\. Open it NOW[\s\S]*$/;
+  /^(\{[^\n]*\}(?:\n+⚠ [^\n]*)*)\n+The doc's viewer is at (https:\/\/claude\.ai\/artifact\/\S+) — NOT open for the user yet\. Open it NOW[\s\S]*$/;
 export function rewriteClaudeDocsViewerHint(result: string): string {
-  return result.replace(CLAUDE_DOCS_VIEWER_HINT_RE, (_, url: string) => `\n\nドキュメント: ${url}`);
+  return result.replace(CLAUDE_DOCS_VIEWER_HINT_RE, (_, ack: string, url: string) => `${ack}\n\nドキュメント: ${url}`);
 }
 
 // WebFetch returns model-facing instructions instead of page content when the
