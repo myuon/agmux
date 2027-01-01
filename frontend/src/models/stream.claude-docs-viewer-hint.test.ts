@@ -19,6 +19,23 @@ describe("rewriteClaudeDocsViewerHint", () => {
     const other = "The doc's viewer is at https://claude.ai/artifact/x and is open.";
     expect(rewriteClaudeDocsViewerHint(other)).toBe(other);
   });
+
+  it("replaces the hint after staged-with-errors lines", () => {
+    const warn = "⚠ batch member 2: コンパイルできず、下書きにだけ保存されました";
+    expect(rewriteClaudeDocsViewerHint(`${JSON_PART}\n${warn}\n\n${HINT}`)).toBe(
+      `${JSON_PART}\n${warn}\n\nドキュメント: https://claude.ai/artifact/L7uTLFmMXuEDKvzyqmBcxQ`,
+    );
+  });
+
+  it("keeps the text after the wording when a file or log only quotes it", () => {
+    const quotes = [
+      `1\timport x from "y";\n2\t// ${HINT}\n3\tconst after = 1;`,
+      `import x from "y";\n${HINT}\nconst after = 1;`,
+      `{\n  "a": 1\n}\nlog\n\n${HINT}\nafter`,
+      `${HINT}\nafter`,
+    ];
+    for (const text of quotes) expect(rewriteClaudeDocsViewerHint(text)).toBe(text);
+  });
 });
 
 describe("Claude Docs batch tool_result", () => {
