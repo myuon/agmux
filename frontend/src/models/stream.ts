@@ -281,15 +281,17 @@ export const HIDDEN_SYSTEM_SUBTYPES = new Set([
 // the reader: the <tools-used-before-summary> list (optionally wrapped in
 // <system-reminder>) and the trailing "If you need specific details ... read
 // the full transcript at: <local path>" / "Continue the conversation ..." /
-// "The messages after this summary ..." instructions. The transcript line is
-// removed only at the very end, so a summary that quotes it keeps the quote.
+// "The messages after this summary ..." instructions. The transcript line
+// can appear several times in a row, because the model sometimes writes its own
+// copy (also reworded) at the end of the summary before the CLI appends one.
+// Only that trailing run is removed, so a summary that quotes it keeps the quote.
 export function cleanCompactSummary(text: string): string {
   return text
     .replace(/(?:<system-reminder>\s*)?<tools-used-before-summary>[\s\S]*?<\/tools-used-before-summary>(?:\s*<\/system-reminder>)?\n?/g, "")
     .replace(/^Continue the conversation from where it left off without asking the user any further questions\.[^\n]*\n?/m, "")
     .replace(/^The messages after this summary are the most recent messages from before compaction[^\n]*\n?/m, "")
     .trimEnd()
-    .replace(/(?:^|\n)If you need specific details from before compaction[^\n]*read the full transcript at: [^\n]*$/, "")
+    .replace(/(?:(?:^|\n+)If [^\n]*before compaction[^\n]*full transcript[^\n]* at: [^\n]*\.jsonl[^\s\w]*)+$/, "")
     .trim();
 }
 

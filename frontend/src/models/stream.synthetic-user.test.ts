@@ -32,6 +32,20 @@ describe("isSynthetic user text", () => {
     }
   });
 
+  it("removes every transcript pointer repeated at the end of the compaction summary", () => {
+    const body = "This session is being continued from a previous conversation that ran out of context.\n\nSummary:\n1. Intent";
+    const transcript = "If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /tmp/x.jsonl";
+    const reworded = "If details from before compaction are needed, the full transcript is at: /tmp/x.jsonl";
+    const resume = "Continue the conversation from where it left off without asking the user any further questions. Resume directly.";
+    const after = "The messages after this summary are the most recent messages from before compaction, kept verbatim.";
+    for (const first of [transcript, reworded]) {
+      for (const tail of [`\n\n${after}`, `\n${resume}\n\n${after}`]) {
+        const groups = mergeStreamEntries(asEntries([synthetic(`${body}\n\n${first}\n\n${transcript}${tail}`)]));
+        expect(groups[0].items[0]).toMatchObject({ eventType: "compact_summary", detail: body });
+      }
+    }
+  });
+
   it("keeps a transcript pointer quoted in the middle of the compaction summary", () => {
     const transcript = "If you need specific details from before compaction, read the full transcript at: /tmp/x.jsonl";
     const body = `This session is being continued from a previous conversation that ran out of context.\n\nSummary:\n${transcript}\n2. Next`;
