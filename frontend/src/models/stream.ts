@@ -1661,9 +1661,12 @@ export function mergeStreamEntries(entries: StreamEntry[], partialText?: string,
               backgroundTask: backgroundTaskFor(b.id),
             });
           } else if (b.name === "ToolSearch" && b.id && toolSearchToolIds.has(b.id)) {
-            // Skip the "Tool loaded." user text after ToolSearch
-            const [loadedIdx] = findInjectedUserTextIndices(entries, idx, b.id);
-            if (loadedIdx !== undefined) skillSkipIndices.add(loadedIdx);
+            // Skip the "Tool loaded." user text after ToolSearch. Other injected
+            // text (e.g. an MCP connection failure notice) is kept as its own row.
+            for (const j of findInjectedUserTextIndices(entries, idx, b.id)) {
+              const textBlocks = parseStreamContentBlocks(entries[j]).filter(nb => nb.type === "text" && nb.text);
+              if (textBlocks.every(tb => tb.text?.trim() === "Tool loaded.")) skillSkipIndices.add(j);
+            }
             items.push({
               kind: "tool_call",
               name: b.name,

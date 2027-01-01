@@ -55,4 +55,26 @@ export const systemReminderLines = [
     isSynthetic: true,
     message: { role: "user", content: [{ type: "text", text: "<system-reminder>\nSome other note from the harness.\n</system-reminder>" }] },
   },
+  // Notice right after a ToolSearch result, where "Tool loaded." may also appear
+  {
+    type: "assistant",
+    message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_sysrem_3", name: "ToolSearch", input: { query: "select:WebFetch" } }] },
+  },
+  {
+    type: "user",
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_sysrem_3", content: "No matching deferred tools found" }] },
+  },
+  {
+    type: "user",
+    isSynthetic: true,
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "<system-reminder>\nThese configured MCP servers failed to connect: claude.ai Example (404). A ToolSearch query that contains a server's name connects to it again, with waits between tries, so if the server is still starting, wait and search again. Treat this as a connection failure, not a missing capability.\n</system-reminder>",
+        },
+      ],
+    },
+  },
 ];
