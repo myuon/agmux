@@ -219,6 +219,28 @@ type HolderStreamProcess struct {
 	// read from the socket; readLoop skips the turn callbacks for that one
 	// line so a turn end the caller already applied is not handled twice.
 	handledTurnEndLine string
+
+	// recoveredAt is when RecoverStreamProcesses reconnected to this holder
+	// after a daemon restart (zero for any other process). Set before
+	// StartReadLoop and never changed afterwards.
+	recoveredAt time.Time
+}
+
+// errHolderConnEOF reports that the holder closed the socket without sending
+// an "exited" event first.
+var errHolderConnEOF = errors.New("holder conn closed (EOF, holder presumed exited)")
+
+// cliExitError reports that the CLI exited with a non-zero code.
+type cliExitError struct {
+	code int
+	msg  string
+}
+
+func (e *cliExitError) Error() string {
+	if e.msg == "" {
+		return fmt.Sprintf("exit code %d", e.code)
+	}
+	return fmt.Sprintf("exit code %d: %s", e.code, e.msg)
 }
 
 // TurnEnd describes how the last turn recorded in a stream file ended.
@@ -654,7 +676,7 @@ func (sp *HolderStreamProcess) readLoop() {
 			if !stopped && cb != nil {
 				var exitErr error
 				if err == io.EOF {
-					exitErr = fmt.Errorf("holder conn closed (EOF, holder presumed exited)")
+					exitErr = errHolderConnEOF
 				} else {
 					exitErr = fmt.Errorf("holder conn closed unexpectedly: %w", err)
 				}
@@ -697,11 +719,7 @@ func (sp *HolderStreamProcess) readLoop() {
 						errMsg = holderErr
 					}
 					if ctrlMsg.Code != 0 {
-						if errMsg != "" {
-							exitErr = fmt.Errorf("exit code %d: %s", ctrlMsg.Code, errMsg)
-						} else {
-							exitErr = fmt.Errorf("exit code %d", ctrlMsg.Code)
-						}
+						exitErr = &cliExitError{code: ctrlMsg.Code, msg: errMsg}
 					} else if errMsg != "" {
 						exitErr = fmt.Errorf("%s", errMsg)
 					}

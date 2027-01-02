@@ -436,10 +436,13 @@ func (m *Manager) RecoverStreamProcesses() {
 			} else {
 				m.wireSessionIDCallback(id, sp)
 				replayed = m.claimReplayedTurnEnd(id, sp, Status(recStatus), replayed)
-				sp.StartReadLoop()
+				sp.recoveredAt = time.Now()
+				// Register before reading: the holder may report its exit
+				// right away, and the exit callback removes the map entry.
 				m.streamMu.Lock()
 				m.streamProcesses[id] = sp
 				m.streamMu.Unlock()
+				sp.StartReadLoop()
 				m.logger.Info("reconnected to existing holder", "sessionId", id, "holderPid", holderPID)
 				continue
 			}
@@ -496,6 +499,72 @@ func (m *Manager) RecoverStreamProcesses() {
 
 	// Recover ephemeral timeout goroutines for active ephemeral sessions
 	m.recoverEphemeralTimeouts()
+}
+
+// recoveryExitWindow is how long after reconnecting at recovery a termination
+// of the holder is attributed to a SIGTERM it received before the reconnect.
+// The CLI takes a few seconds to exit after the holder gets the signal.
+const recoveryExitWindow = 10 * time.Second
+
+// exitCodeSIGTERM is the exit code of a CLI terminated by SIGTERM (128 + 15).
+const exitCodeSIGTERM = 143
+
+// wasTerminatingAtRecovery reports whether exitErr means that the holder was
+// already being terminated when RecoverStreamProcesses reconnected to it. Such
+// a holder still passes the liveness check and the handshake, then exits.
+// Other exit codes are real CLI failures. One-shot providers are excluded:
+// they cannot be respawned without a prompt.
+func (sp *HolderStreamProcess) wasTerminatingAtRecovery(exitErr error) bool {
+	if sp.recoveredAt.IsZero() || time.Since(sp.recoveredAt) > recoveryExitWindow || sp.IsOneShot() {
+		return false
+	}
+	var cliErr *cliExitError
+	if errors.As(exitErr, &cliErr) {
+		return cliErr.code == exitCodeSIGTERM
+	}
+	// Connected after the holder broadcast its exit event.
+	return errors.Is(exitErr, errHolderConnEOF)
+}
+
+// respawnTerminatedHolder replaces the holder oldPID, which exited right after
+// recovery reconnected to it (see wasTerminatingAtRecovery). The session
+// status is kept. If no new holder can be started the session becomes exited
+// with the original exit error.
+func (m *Manager) respawnTerminatedHolder(id string, oldPID int, exitErr error) {
+	m.spawnMu.Lock()
+	defer m.spawnMu.Unlock()
+
+	m.deletingMu.Lock()
+	_, isDeleting := m.deletingSet[id]
+	m.deletingMu.Unlock()
+	if isDeleting {
+		return
+	}
+	s, err := m.Get(id)
+	if err != nil {
+		m.logger.Error("recover: failed to load session to respawn its holder", "sessionId", id, "error", err)
+		return
+	}
+	m.streamMu.Lock()
+	_, replaced := m.streamProcesses[id]
+	m.streamMu.Unlock()
+	// Someone else replaced or stopped the session while we waited for spawnMu.
+	if replaced || s.HolderPID != oldPID || s.Status == StatusPaused || s.Status == StatusExited || s.Status == StatusArchived {
+		return
+	}
+
+	cliSessionID := s.CliSessionID
+	if cliSessionID == "" {
+		cliSessionID = ReadCLISessionID(id, m.getProvider(s.Provider), s.ClearOffset)
+	}
+	if err := m.respawnHolderLocked(s, s.ConversationStarted, cliSessionID, nil); err != nil {
+		m.logger.Error("recover: failed to respawn terminated holder", "sessionId", id, "error", err)
+		if err := m.UpdateStatusWithError(id, StatusExited, exitErr.Error()); err != nil {
+			m.logger.Error("failed to update status after process exit", "sessionId", id, "error", err)
+		}
+		return
+	}
+	m.logger.Info("recovered stream process via new holder", "sessionId", id, "oldHolderPid", oldPID)
 }
 
 // deadOneShotHolder is a one-shot session found at recovery whose holder is
@@ -1601,6 +1670,22 @@ func (m *Manager) wireSessionIDCallback(sessionID string, sp *HolderStreamProces
 			m.streamMu.Lock()
 			delete(m.streamProcesses, sid)
 			m.streamMu.Unlock()
+			return
+		}
+
+		// The holder was already shutting down when the daemon reconnected to
+		// it at startup: replace it, as recovery does for a dead holder.
+		if sp.wasTerminatingAtRecovery(exitErr) {
+			m.logger.Info("recover: reconnected holder was already terminating, starting a new holder",
+				"sessionId", sid, "holderPid", sp.HolderPID(), "exitError", exitErr)
+			m.streamMu.Lock()
+			if m.streamProcesses[sid] == sp {
+				delete(m.streamProcesses, sid)
+			}
+			m.streamMu.Unlock()
+			// Separate goroutine: this callback runs on the read loop, and the
+			// respawn waits for spawnMu and for the old holder to exit.
+			go m.respawnTerminatedHolder(sid, sp.HolderPID(), exitErr)
 			return
 		}
 
