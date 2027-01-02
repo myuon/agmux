@@ -133,13 +133,19 @@ func (m *Manager) ReapOrphanHolders() {
 		return
 	}
 
+	// Hold spawnMu while looking for orphans so that a holder being spawned
+	// concurrently (respawnTerminatedHolder, a send) is not seen before its PID
+	// is recorded.
+	m.spawnMu.Lock()
 	psOut, err := reaperPSOutput()
 	if err != nil {
+		m.spawnMu.Unlock()
 		m.logger.Warn("reaper: ps failed; skipping orphan holder reaping", "error", err)
 		return
 	}
 	candidates := parseHolderProcesses(psOut)
 	if len(candidates) == 0 {
+		m.spawnMu.Unlock()
 		return
 	}
 
@@ -191,6 +197,7 @@ func (m *Manager) ReapOrphanHolders() {
 		}
 		targets = append(targets, c)
 	}
+	m.spawnMu.Unlock()
 
 	if len(targets) == 0 {
 		m.logger.Info("reaper: no orphan holders found", "candidates", len(candidates), "skipped", skipped)
